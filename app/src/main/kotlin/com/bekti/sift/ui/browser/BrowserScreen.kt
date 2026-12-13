@@ -291,6 +291,8 @@ private fun DeviceFolder(
         FolderViewModel(app.deviceSource, location, subfolders, app.vault.sort, access = access.access)
     }
     LaunchedEffect(access.access) { viewModel.onAccessChanged(access.access) }
+    // A new selection is the same kind of access, so it lists the folder again by itself.
+    LaunchedEffect(access.reselections) { if (access.reselections > 0) viewModel.retry() }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {

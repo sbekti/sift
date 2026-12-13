@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,8 +53,16 @@ private fun Context.mediaAccess(): MediaAccess = when {
     else -> MediaAccess.None
 }
 
-/** The current access, checked again whenever the screen resumes, and a way to ask for more. */
-class MediaAccessState(val access: MediaAccess, val deniedForGood: Boolean, val request: () -> Unit)
+/**
+ * The current access, checked again whenever the screen resumes, and a way to ask for more. [reselections]
+ * counts the times the selected photos may have changed while the access stayed [MediaAccess.Selected].
+ */
+class MediaAccessState(
+    val access: MediaAccess,
+    val deniedForGood: Boolean,
+    val reselections: Int,
+    val request: () -> Unit
+)
 
 @Composable
 fun rememberMediaAccess(): MediaAccessState {
@@ -62,16 +71,23 @@ fun rememberMediaAccess(): MediaAccessState {
     var access by remember { mutableStateOf(context.mediaAccess()) }
     // Android stops showing its dialog after repeated denials. Then only the app's settings page can grant access.
     var deniedForGood by rememberSaveable { mutableStateOf(false) }
+    var reselections by remember { mutableIntStateOf(0) }
+    var resumedBefore by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         access = context.mediaAccess()
         deniedForGood = access == MediaAccess.None &&
             mediaPermissions.none { activity?.shouldShowRequestPermissionRationale(it) == true }
+        if (access == MediaAccess.Selected) reselections++
     }
     LifecycleResumeEffect(Unit) {
         access = context.mediaAccess()
+        if (access != MediaAccess.None) deniedForGood = false
+        // The selection may have changed in the system settings meanwhile.
+        if (resumedBefore && access == MediaAccess.Selected) reselections++
+        resumedBefore = true
         onPauseOrDispose {}
     }
-    return MediaAccessState(access, deniedForGood) {
+    return MediaAccessState(access, deniedForGood, reselections) {
         if (deniedForGood) {
             openAppSettings(context)
         } else {
