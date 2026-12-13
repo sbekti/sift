@@ -52,9 +52,18 @@ class SmbConnections(private val vault: Vault) {
         }
     }
 
-    /** Logs in to [server] with [password] and opens its share, to check the settings before saving them. */
+    /**
+     * Logs in to [server] with [password], opens its share, and checks its start folder, to check the settings
+     * before saving them.
+     */
     suspend fun test(server: SmbServer, password: String) = withContext(Dispatchers.IO) {
-        logOff(server.id, open(server, password))
+        val share = open(server, password)
+        try {
+            val folder = server.folder.trim('/', '\\')
+            if (folder.isNotEmpty() && !share.folderExists(folder)) throw SourceException(SourceError.FolderNotFound)
+        } finally {
+            logOff(server.id, share)
+        }
     }
 
     /** Drops the open share of [serverId], after its settings changed or it was deleted. */

@@ -53,6 +53,7 @@
     <string name="server_name_hint">Shown in the sidebar. The share name if left empty.</string>
     <string name="server_host">Server</string>
     <string name="server_port">Port</string>
+    <string name="server_port_invalid">1 to 65535</string>
     <string name="server_share">Share</string>
     <string name="server_folder">Start folder</string>
     <string name="server_folder_hint">Optional, such as Photos/2024</string>
@@ -71,7 +72,7 @@
     <string name="try_again">Try again</string>
     <string name="error_login">The server didn\'t accept the user name or password. Check them in Settings, Network shares.</string>
     <string name="error_share">The server has no share with that name. Check the share name in Settings, Network shares.</string>
-    <string name="error_folder">This folder doesn\'t exist anymore.</string>
+    <string name="error_folder">Can\'t find this folder. Check its path.</string>
     <string name="error_access">This user may not open this folder.</string>
     <string name="error_encryption">The server can\'t encrypt the connection. Turn off Require encryption for it in Settings, Network shares, only if you trust the network.</string>
     <string name="error_unreachable">Can\'t reach the server. Check that you\'re on the same network or connected to the VPN.</string>

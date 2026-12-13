@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -187,15 +188,19 @@ private fun ShareFormDialog(saved: SmbServer?, onReplaced: (String) -> Unit, onD
     val password = passwordField.text.toString()
     var requireEncryption by rememberSaveable { mutableStateOf(saved?.requireEncryption ?: true) }
     var test by remember { mutableStateOf<TestState?>(null) }
-    val complete = host.isNotBlank() && share.isNotBlank()
+    var saving by remember { mutableStateOf(false) }
+    // A blank port means the usual one; anything else must be a real port.
+    val portNumber = port.trim().ifEmpty { SmbServer.DEFAULT_PORT.toString() }.toIntOrNull()?.takeIf { it in 1..65535 }
+    val shareName = share.trim().trim('/', '\\')
+    val complete = host.isNotBlank() && shareName.isNotEmpty() && portNumber != null
     RequestLocalNetworkAccess {}
 
     fun edited() = SmbServer(
         id = saved?.id.orEmpty(),
-        name = name.trim().ifEmpty { share.trim() },
+        name = name.trim().ifEmpty { shareName },
         host = host.trim(),
-        port = port.toIntOrNull() ?: SmbServer.DEFAULT_PORT,
-        share = share.trim().trim('/', '\\'),
+        port = portNumber ?: SmbServer.DEFAULT_PORT,
+        share = shareName,
         folder = folder.trim(),
         domain = domain.trim(),
         user = user.trim(),
@@ -208,11 +213,18 @@ private fun ShareFormDialog(saved: SmbServer?, onReplaced: (String) -> Unit, onD
     suspend fun passwordToUse() =
         if (password.isEmpty() && passwordKeptFrom != null) app.vault.password(passwordKeptFrom.id) else password
 
+    // A test result belongs to the details it tested, so an edit clears it.
+    val details = edited() to password
+    LaunchedEffect(details) { if (test != TestState.Testing) test = null }
+
     FormDialog(
         title = stringResource(if (saved == null) R.string.add_server else R.string.edit_server),
         confirmLabel = stringResource(R.string.save),
-        confirmEnabled = complete,
+        confirmEnabled = complete && !saving,
         onConfirm = {
+            // Once per tap, so a quick second tap can't save the share twice.
+            if (saving) return@FormDialog
+            saving = true
             scope.launch {
                 val edited = edited()
                 val server = if (saved != null && edited.sameShareAs(saved)) {
@@ -237,7 +249,13 @@ private fun ShareFormDialog(saved: SmbServer?, onReplaced: (String) -> Unit, onD
             Field(R.string.server_name, name, hint = R.string.server_name_hint) { name = it }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field(R.string.server_host, host, Modifier.weight(3f), KeyboardType.Uri) { host = it }
-                Field(R.string.server_port, port, Modifier.weight(1f), KeyboardType.Number) { port = it }
+                Field(
+                    R.string.server_port,
+                    port,
+                    Modifier.weight(1f),
+                    KeyboardType.Number,
+                    error = R.string.server_port_invalid.takeIf { portNumber == null }
+                ) { port = it }
             }
             Field(R.string.server_share, share) { share = it }
             Field(R.string.server_folder, folder, hint = R.string.server_folder_hint) { folder = it }
@@ -264,8 +282,11 @@ private fun ShareFormDialog(saved: SmbServer?, onReplaced: (String) -> Unit, onD
                     onClick = {
                         test = TestState.Testing
                         scope.launch {
-                            test = runCatching { app.smbConnections.test(edited(), passwordToUse()) }
+                            val tested = details
+                            val result = runCatching { app.smbConnections.test(edited(), passwordToUse()) }
                                 .fold({ TestState.Passed }, { TestState.Failed(sourceError(it)) })
+                            // Details edited meanwhile were not what was tested.
+                            test = if (edited() to passwordField.text.toString() == tested) result else null
                         }
                     }
                 ) { Text(stringResource(R.string.test_connection)) }
@@ -296,13 +317,15 @@ private fun Field(
     modifier: Modifier = Modifier,
     keyboard: KeyboardType = KeyboardType.Text,
     hint: Int? = null,
+    error: Int? = null,
     onChange: (String) -> Unit
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(stringResource(label)) },
-        supportingText = hint?.let { { Text(stringResource(it)) } },
+        supportingText = (error ?: hint)?.let { { Text(stringResource(it)) } },
+        isError = error != null,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         modifier = modifier.fillMaxWidth()
