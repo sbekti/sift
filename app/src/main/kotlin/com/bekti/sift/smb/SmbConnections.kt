@@ -5,7 +5,6 @@ import com.bekti.sift.data.Vault
 import com.bekti.sift.diag.Logger
 import com.bekti.sift.source.SourceError
 import com.bekti.sift.source.SourceException
-import com.hierynomus.security.bc.BCSecurityProvider
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -24,8 +23,7 @@ class SmbConnections(private val vault: Vault) {
     private val log = Logger("smb")
     private val client = SMBClient(
         SmbConfig.builder()
-            // Android's own crypto lacks MD4 (NTLM) and AES-CCM (SMB 3.0 encryption).
-            .withSecurityProvider(BCSecurityProvider())
+            .withSecurityProvider(SmbSecurityProvider())
             // Encrypt whenever the server can. A server set to require encryption refuses clients that don't.
             .withEncryptData(true)
             .withTimeout(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
