@@ -364,22 +364,37 @@ private fun FolderBody(
             Box(Modifier.fillMaxSize()) {
                 // A new order starts the grid at its top.
                 key(state.order) { grid(state.listing, padding) }
-                if (!state.listing.complete) {
-                    Scanning(
-                        state.listing.media.size,
-                        Modifier.align(
-                            Alignment.BottomCenter
-                        ).padding(bottom = padding.calculateBottomPadding() + 16.dp)
-                    )
-                }
+                ScanBadge(
+                    state.listing,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + 16.dp)
+                )
             }
         }
     }
 }
 
-/** Shown over the grid while the subfolders are being read: how many photos and videos were found so far. */
+/**
+ * Shown over the grid of a subfolder scan: while it goes on, how many photos and videos were found so far, and
+ * after it, how many subfolders couldn't be read, if any.
+ */
 @Composable
-private fun Scanning(found: Int, modifier: Modifier) {
+private fun ScanBadge(listing: Listing, modifier: Modifier) {
+    val count = NumberFormat.getIntegerInstance()
+    val text = when {
+        !listing.complete -> pluralStringResource(
+            R.plurals.scanning,
+            listing.media.size,
+            count.format(listing.media.size)
+        )
+
+        listing.unreadable > 0 -> pluralStringResource(
+            R.plurals.unreadable_folders,
+            listing.unreadable,
+            count.format(listing.unreadable)
+        )
+
+        else -> return
+    }
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -391,11 +406,8 @@ private fun Scanning(found: Int, modifier: Modifier) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(
-                pluralStringResource(R.plurals.scanning, found, NumberFormat.getIntegerInstance().format(found)),
-                style = MaterialTheme.typography.labelLarge
-            )
+            if (!listing.complete) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

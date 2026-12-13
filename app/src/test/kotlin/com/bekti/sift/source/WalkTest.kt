@@ -56,6 +56,7 @@ class WalkTest {
             }
         }.toList().last()
         assertEquals(listOf("top.jpg", "b.jpg"), last.media.map { it.name })
+        assertEquals(1, last.unreadable)
     }
 
     @Test(expected = IllegalStateException::class)

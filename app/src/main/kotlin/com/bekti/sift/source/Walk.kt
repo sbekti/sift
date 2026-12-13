@@ -1,5 +1,7 @@
 package com.bekti.sift.source
 
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -12,7 +14,8 @@ import kotlinx.coroutines.sync.withPermit
  * time with [list]. Subfolders are read ahead in parallel but added in name order, depth first, so each
  * listing only adds to the end of the one before. A partial listing goes out at most every [emitEveryMs].
  *
- * A subfolder that can't be listed is left out. If [root] can't be listed, the flow fails.
+ * A subfolder that can't be listed is left out and counted in [Listing.unreadable]. If [root] can't be listed,
+ * the flow fails.
  */
 fun walkFolders(
     root: Location,
@@ -25,10 +28,22 @@ fun walkFolders(
     var folders = emptyList<Folder>()
     val reads = Semaphore(parallel)
     var sent: Long? = null
+    val unreadable = AtomicInteger()
 
     fun read(folder: Location): Deferred<Listing?> = async {
         reads.withPermit {
-            if (folder == root) list(folder) else runCatching { list(folder) }.getOrNull()
+            if (folder == root) {
+                list(folder)
+            } else {
+                try {
+                    list(folder)
+                } catch (stopped: CancellationException) {
+                    throw stopped
+                } catch (_: Exception) {
+                    unreadable.incrementAndGet()
+                    null
+                }
+            }
         }
     }
 
@@ -37,7 +52,7 @@ fun walkFolders(
         val subfolders = listing.folders.map { read(it.location) }
         found += listing.media
         if (sent.let { it == null || now() - it >= emitEveryMs }) {
-            send(Listing(folders, found.toList(), complete = false))
+            send(Listing(folders, found.toList(), complete = false, unreadable = unreadable.get()))
             sent = now()
         }
         subfolders.forEach { visit(it) }
@@ -46,5 +61,5 @@ fun walkFolders(
     val top = read(root)
     folders = top.await()?.folders.orEmpty()
     visit(top)
-    send(Listing(folders, found.toList()))
+    send(Listing(folders, found.toList(), unreadable = unreadable.get()))
 }

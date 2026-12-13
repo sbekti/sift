@@ -4,12 +4,14 @@ import kotlinx.serialization.Serializable
 
 /**
  * What a folder holds: its subfolders and its photos and videos, each in natural name order. A listing
- * of a folder with its subfolders has no folders, and is not [complete] while the scan goes on.
+ * of a folder with its subfolders is not [complete] while the scan goes on, and counts the subfolders that
+ * couldn't be read, and so are left out, in [unreadable].
  */
 data class Listing(
     val folders: List<Folder> = emptyList(),
     val media: List<Media> = emptyList(),
-    val complete: Boolean = true
+    val complete: Boolean = true,
+    val unreadable: Int = 0
 ) {
     val isEmpty get() = folders.isEmpty() && media.isEmpty()
 }
