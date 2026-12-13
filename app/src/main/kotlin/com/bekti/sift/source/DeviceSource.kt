@@ -3,6 +3,7 @@ package com.bekti.sift.source
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.database.ContentObserver
+import android.os.CancellationSignal
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import com.bekti.sift.diag.Logger
@@ -34,7 +35,7 @@ class DeviceSource(private val resolver: ContentResolver) : MediaSource {
         val volume = location.source.removePrefix(PREFIX)
         return changes()
             .firstAtOnceThenQuiet(CHANGE_QUIET_MS)
-            .mapLatest { query(volume, location) }
+            .mapLatest { withCancellationSignal { signal -> query(volume, location, signal) } }
             .flowOn(Dispatchers.IO)
     }
 
@@ -50,7 +51,7 @@ class DeviceSource(private val resolver: ContentResolver) : MediaSource {
         awaitClose { resolver.unregisterContentObserver(observer) }
     }
 
-    private fun query(volume: String, location: Location): List<Row> {
+    private fun query(volume: String, location: Location, signal: CancellationSignal): List<Row> {
         val rows = mutableListOf<Row>()
         try {
             resolver.query(
@@ -69,9 +70,11 @@ class DeviceSource(private val resolver: ContentResolver) : MediaSource {
                     FileColumns.MEDIA_TYPE_VIDEO.toString(),
                     likePrefix(location.path)
                 ),
-                null
+                null,
+                signal
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
+                    signal.throwIfCanceled()
                     val video = cursor.getInt(5) == FileColumns.MEDIA_TYPE_VIDEO
                     val collection = if (video) {
                         MediaStore.Video.Media.getContentUri(volume)

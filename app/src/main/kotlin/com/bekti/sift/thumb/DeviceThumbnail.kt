@@ -1,7 +1,6 @@
 package com.bekti.sift.thumb
 
 import android.content.ContentResolver
-import android.os.CancellationSignal
 import android.util.Size
 import androidx.core.net.toUri
 import coil3.ImageLoader
@@ -14,8 +13,7 @@ import coil3.key.Keyer
 import coil3.request.Options
 import coil3.size.pxOrElse
 import com.bekti.sift.source.Media
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
+import com.bekti.sift.source.withCancellationSignal
 
 /** A grid thumbnail of a photo or video on this device. */
 data class DeviceThumbnail(val media: Media)
@@ -32,12 +30,8 @@ class DeviceThumbnailFetcher(
     override suspend fun fetch(): FetchResult {
         val width = options.size.width.pxOrElse { FALLBACK_PX }
         val height = options.size.height.pxOrElse { width }
-        val signal = CancellationSignal()
-        val cancel = currentCoroutineContext().job.invokeOnCompletion { signal.cancel() }
-        val bitmap = try {
+        val bitmap = withCancellationSignal { signal ->
             resolver.loadThumbnail(data.media.uri.toUri(), Size(width, height), signal)
-        } finally {
-            cancel.dispose()
         }
         return ImageFetchResult(bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
     }
