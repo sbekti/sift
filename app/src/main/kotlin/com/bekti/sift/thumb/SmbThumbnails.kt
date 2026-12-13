@@ -19,7 +19,6 @@ import com.bekti.sift.smb.copyTo
 import com.bekti.sift.smb.openForReading
 import com.bekti.sift.smb.readAt
 import com.bekti.sift.source.Media
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.currentCoroutineContext
@@ -135,6 +134,8 @@ class SmbThumbnailFetcher(
     private val data: SmbThumbnail,
     private val options: Options,
     private val cache: ThumbnailCache,
+    private val photos: DiskCache?,
+    private val downloads: File,
     private val connections: SmbConnections
 ) : Fetcher {
     override suspend fun fetch(): FetchResult {
@@ -164,7 +165,9 @@ class SmbThumbnailFetcher(
             share.openForReading(file.path).use { smb ->
                 when {
                     name.endsWith(".heic") || name.endsWith(".heif") -> HeifThumbnail.extract(media.size, smb::readAt)
-                        ?.let { heif -> decode(heif, QUICK_PX * 2)?.toJpeg() }
+                        ?.let { heif ->
+                            decode(ImageDecoder.createSource(ByteBuffer.wrap(heif)), QUICK_PX * 2)?.toJpeg()
+                        }
 
                     name.endsWith(".jpg") || name.endsWith(".jpeg") -> exifPreview(smb.readAt(0, EXIF_HEAD))
 
@@ -174,16 +177,26 @@ class SmbThumbnailFetcher(
         }
     }
 
-    /** The whole photo, scaled down to [SHARP_PX] on its long side, as JPEG. */
+    /**
+     * The whole photo, scaled down to [SHARP_PX] on its long side, as JPEG. It is decoded from the viewer's copy
+     * when there is one, and otherwise read into a file first, so a large photo never sits whole in memory.
+     */
     private suspend fun sharp(media: Media): ByteArray {
+        photos?.openSnapshot(imageKey(media))?.use { return sharp(media, it.data.toFile()) }
         val file = SmbFile.of(media.uri)
-        val bytes = connections.withShare(file.serverId) { share ->
-            share.openForReading(file.path).use { smb ->
-                ByteArrayOutputStream(media.size.toInt()).also { smb.copyTo(it) }
+        val download = File.createTempFile("sharp", null, downloads)
+        try {
+            connections.withShare(file.serverId) { share ->
+                share.openForReading(file.path).use { smb -> download.outputStream().use { smb.copyTo(it) } }
             }
-        }.toByteArray()
-        return checkNotNull(decode(bytes, SHARP_PX)) { "Can't decode ${media.name}" }.toJpeg()
+            return sharp(media, download)
+        } finally {
+            download.delete()
+        }
     }
+
+    private fun sharp(media: Media, photo: File) =
+        checkNotNull(decode(ImageDecoder.createSource(photo), SHARP_PX)) { "Can't decode ${media.name}" }.toJpeg()
 
     /**
      * A frame of the video, read through the platform's media reader, which asks only for the parts it
@@ -215,10 +228,14 @@ class SmbThumbnailFetcher(
         return checkNotNull(frame) { "No frame in ${media.name}" }.toJpeg()
     }
 
-    class Factory(private val cache: ThumbnailCache, private val connections: SmbConnections) :
-        Fetcher.Factory<SmbThumbnail> {
+    /** [downloads] holds whole photos while they are made into thumbnails. */
+    class Factory(
+        private val cache: ThumbnailCache,
+        private val downloads: File,
+        private val connections: SmbConnections
+    ) : Fetcher.Factory<SmbThumbnail> {
         override fun create(data: SmbThumbnail, options: Options, imageLoader: ImageLoader) =
-            SmbThumbnailFetcher(data, options, cache, connections)
+            SmbThumbnailFetcher(data, options, cache, imageLoader.diskCache, downloads, connections)
     }
 
     private companion object {
@@ -232,9 +249,9 @@ class SmbThumbnailFetcher(
     }
 }
 
-/** Decodes [encoded] no larger than [longSide] pixels, upright, in memory that can be re-encoded. */
-private fun decode(encoded: ByteArray, longSide: Int) = runCatching {
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(encoded))) { decoder, info, _ ->
+/** Decodes [source] no larger than [longSide] pixels, upright, in memory that can be re-encoded. */
+private fun decode(source: ImageDecoder.Source, longSide: Int) = runCatching {
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val scale = longSide.toFloat() / maxOf(info.size.width, info.size.height)
         if (scale < 1f) {

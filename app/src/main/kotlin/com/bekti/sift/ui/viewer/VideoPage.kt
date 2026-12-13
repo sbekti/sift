@@ -32,6 +32,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.ContentFrame
@@ -69,6 +70,7 @@ fun rememberVideoPlayer(media: Media, autoplay: Boolean): Player {
             .setMediaSourceFactory(DefaultMediaSourceFactory(source))
             .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
+            .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(VIDEO_BUFFER_BYTES).build())
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(media.uri))
@@ -173,3 +175,9 @@ fun VideoPage(media: Media, zoom: ZoomableState, player: Player?, controls: Bool
         }
     }
 }
+
+/**
+ * The most video the player reads ahead. Its default, up to 125 MiB, is held in the app's own memory, which
+ * Android caps per app. 32 MiB still holds over two seconds of 4K video at 100 Mbit/s.
+ */
+private const val VIDEO_BUFFER_BYTES = 32 * 1024 * 1024

@@ -1,5 +1,6 @@
 package com.bekti.sift.smb
 
+import android.util.LruCache
 import com.bekti.sift.source.Folder
 import com.bekti.sift.source.Listing
 import com.bekti.sift.source.Location
@@ -14,7 +15,6 @@ import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation
 import com.hierynomus.mssmb2.SMB2CreateDisposition
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import java.util.EnumSet
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
@@ -23,15 +23,18 @@ import kotlinx.coroutines.flow.flow
  * Media URIs are smb://<server id>/<path in the share>.
  */
 class SmbSource(private val connections: SmbConnections) : MediaSource {
-    private val cache = ConcurrentHashMap<Location, Listing>()
+    // The listings seen last, up to MAX_CACHED_ITEMS folders, photos and videos in all.
+    private val cache = object : LruCache<Location, Listing>(MAX_CACHED_ITEMS) {
+        override fun sizeOf(key: Location, value: Listing) = 1 + value.folders.size + value.media.size
+    }
 
     override fun listing(location: Location): Flow<Listing> = flow {
-        cache[location]?.let { emit(it) }
+        cache.get(location)?.let { emit(it) }
         emit(list(location))
     }
 
     override fun walk(location: Location, cached: Boolean): Flow<Listing> = walkFolders(location) { folder ->
-        (if (cached) cache[folder] else null) ?: list(folder)
+        (if (cached) cache.get(folder) else null) ?: list(folder)
     }
 
     private suspend fun list(location: Location): Listing {
@@ -50,19 +53,22 @@ class SmbSource(private val connections: SmbConnections) : MediaSource {
             }
             smbListingOf(location, entries)
         }
-        cache[location] = fresh
+        cache.put(location, fresh)
         return fresh
     }
 
     /** Forgets the listings of [serverId], after its settings changed or it was deleted. */
     fun forget(serverId: String) {
-        cache.keys.removeAll { serverId(it) == serverId }
+        cache.snapshot().keys.filter { serverId(it) == serverId }.forEach(cache::remove)
     }
 
-    fun forgetAll() = cache.clear()
+    fun forgetAll() = cache.evictAll()
 
     companion object {
         const val PREFIX = "smb:"
+
+        // Roughly 20 MB: a listed item takes a few hundred bytes.
+        private const val MAX_CACHED_ITEMS = 50_000
 
         fun serverId(location: Location) = location.source.removePrefix(PREFIX)
 

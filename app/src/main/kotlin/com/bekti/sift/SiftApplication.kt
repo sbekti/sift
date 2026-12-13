@@ -36,9 +36,18 @@ class SiftApplication :
     val vault by lazy { Vault(this) }
     val deviceSource by lazy { DeviceSource(contentResolver) }
     val smbConnections by lazy { SmbConnections(vault) }
-    val smbSource by lazy { SmbSource(smbConnections) }
+    private val smbSourceLazy = lazy { SmbSource(smbConnections) }
+    val smbSource by smbSourceLazy
     val thumbnails by lazy { ThumbnailCache(File(cacheDir, "thumbnails"), Settings().thumbnailCacheMb * MB) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    // Whole photos being made into thumbnails. Emptied at start, in case the app stopped mid-read.
+    private val downloads by lazy {
+        File(cacheDir, "downloads").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -46,6 +55,12 @@ class SiftApplication :
         vault.settings.map { it.thumbnailCacheMb }.distinctUntilChanged()
             .onEach { thumbnails.resize(it * MB) }
             .launchIn(scope)
+    }
+
+    // Under memory pressure the folder listings go; they are read again when needed. Coil trims its own cache.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND && smbSourceLazy.isInitialized()) smbSource.forgetAll()
     }
 
     /** Empties every cache: thumbnails, full photos, images in memory, and folder listings. */
@@ -80,7 +95,7 @@ class SiftApplication :
             add(DeviceThumbnailKeyer())
             add(DeviceThumbnailFetcher.Factory(contentResolver))
             add(SmbThumbnailKeyer())
-            add(SmbThumbnailFetcher.Factory(thumbnails, smbConnections))
+            add(SmbThumbnailFetcher.Factory(thumbnails, downloads, smbConnections))
             add(SmbImageKeyer())
             add(SmbImageFetcher.Factory(smbConnections))
         }

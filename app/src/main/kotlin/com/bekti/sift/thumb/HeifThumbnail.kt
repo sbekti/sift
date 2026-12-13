@@ -15,6 +15,10 @@ import java.io.DataOutputStream
 object HeifThumbnail {
     private const val HEAD = 64 * 1024
 
+    // Far above what phones write: their metadata takes a few KB and their thumbnails tens of KB.
+    private const val MAX_META = 1024 * 1024
+    private const val MAX_THUMBNAIL = 4 * 1024 * 1024
+
     private class Box(val type: String, val start: Int, val bodyStart: Int, val end: Int)
 
     fun extract(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? {
@@ -23,7 +27,7 @@ object HeifThumbnail {
         val ftyp = top.firstOrNull { it.type == "ftyp" } ?: return null
         var meta = top.firstOrNull { it.type == "meta" } ?: return null
         if (meta.end > head.size) {
-            if (meta.end > fileSize) return null
+            if (meta.end > fileSize || meta.end > MAX_META) return null
             head = read(0, meta.end)
             meta = boxes(head, 0, head.size).firstOrNull { it.type == "meta" } ?: return null
         }
@@ -37,6 +41,7 @@ object HeifThumbnail {
         val extents = extentsOf(head, parts["iloc"] ?: return null, thumb) ?: return null
         val properties = propertiesOf(head, parts["iprp"] ?: return null, thumb)
 
+        if (extents.sumOf { it.second } > MAX_THUMBNAIL) return null
         val data = ByteArrayOutputStream()
         for ((offset, length) in extents) {
             if (length > Int.MAX_VALUE || offset + length > fileSize) return null
