@@ -96,7 +96,11 @@ fun SharesScreen(servers: List<SmbServer>, onDeleted: (String) -> Unit, onBack: 
     }
 
     editing?.let { id ->
-        ShareFormDialog(saved = servers.firstOrNull { it.id == id }, onDismiss = { editing = null })
+        ShareFormDialog(
+            saved = servers.firstOrNull { it.id == id },
+            onReplaced = onDeleted,
+            onDismiss = { editing = null }
+        )
     }
     deleting?.let { id ->
         val server = servers.firstOrNull { it.id == id } ?: return@let
@@ -163,9 +167,12 @@ private sealed interface TestState {
     data class Failed(val error: SourceError) : TestState
 }
 
-/** The form for [saved], or for a new share when it is null. */
+/**
+ * The form for [saved], or for a new share when it is null. Pointing [saved] at another server or share makes
+ * it a new share, with nothing kept from the old one; [onReplaced] then closes the old one's screens.
+ */
 @Composable
-private fun ShareFormDialog(saved: SmbServer?, onDismiss: () -> Unit) {
+private fun ShareFormDialog(saved: SmbServer?, onReplaced: (String) -> Unit, onDismiss: () -> Unit) {
     val app = LocalContext.current.applicationContext as SiftApplication
     val scope = rememberCoroutineScope()
     var name by rememberSaveable { mutableStateOf(saved?.name.orEmpty()) }
@@ -183,8 +190,8 @@ private fun ShareFormDialog(saved: SmbServer?, onDismiss: () -> Unit) {
     val complete = host.isNotBlank() && share.isNotBlank()
     RequestLocalNetworkAccess {}
 
-    fun server() = SmbServer(
-        id = saved?.id ?: UUID.randomUUID().toString(),
+    fun edited() = SmbServer(
+        id = saved?.id.orEmpty(),
         name = name.trim().ifEmpty { share.trim() },
         host = host.trim(),
         port = port.toIntOrNull() ?: SmbServer.DEFAULT_PORT,
@@ -195,8 +202,11 @@ private fun ShareFormDialog(saved: SmbServer?, onDismiss: () -> Unit) {
         requireEncryption = requireEncryption
     )
 
-    // On an existing share, an empty password field keeps the saved password.
-    suspend fun passwordToUse() = if (saved != null && password.isEmpty()) app.vault.password(saved.id) else password
+    // An empty password field keeps the saved password, but only for the server and user it was saved for.
+    val passwordKeptFrom = saved?.takeIf { it.user.isNotEmpty() && edited().sameLoginAs(it) }
+
+    suspend fun passwordToUse() =
+        if (password.isEmpty() && passwordKeptFrom != null) app.vault.password(passwordKeptFrom.id) else password
 
     FormDialog(
         title = stringResource(if (saved == null) R.string.add_server else R.string.edit_server),
@@ -204,8 +214,19 @@ private fun ShareFormDialog(saved: SmbServer?, onDismiss: () -> Unit) {
         confirmEnabled = complete,
         onConfirm = {
             scope.launch {
-                val server = server()
-                app.vault.saveServer(server, password.takeUnless { saved != null && it.isEmpty() })
+                val edited = edited()
+                val server = if (saved != null && edited.sameShareAs(saved)) {
+                    edited
+                } else {
+                    edited.copy(id = UUID.randomUUID().toString())
+                }
+                // A guest has no password.
+                app.vault.saveServer(server, if (server.user.isEmpty()) "" else passwordToUse(), saved?.id ?: server.id)
+                if (saved != null && saved.id != server.id) {
+                    app.vault.removeBookmarks(SmbSource.location(saved.id), below = true)
+                    app.forgetServer(saved.id)
+                    onReplaced(saved.id)
+                }
                 app.forgetServer(server.id)
                 onDismiss()
             }
@@ -225,7 +246,11 @@ private fun ShareFormDialog(saved: SmbServer?, onDismiss: () -> Unit) {
             OutlinedSecureTextField(
                 state = passwordField,
                 label = { Text(stringResource(R.string.server_password)) },
-                placeholder = saved?.let { { Text(stringResource(R.string.server_password_saved)) } },
+                placeholder = if (passwordKeptFrom != null) {
+                    { Text(stringResource(R.string.server_password_saved)) }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +270,7 @@ private fun ShareFormDialog(saved: SmbServer?, onDismiss: () -> Unit) {
                     onClick = {
                         test = TestState.Testing
                         scope.launch {
-                            test = runCatching { app.smbConnections.test(server(), passwordToUse()) }
+                            test = runCatching { app.smbConnections.test(edited(), passwordToUse()) }
                                 .fold({ TestState.Passed }, { TestState.Failed(sourceError(it)) })
                         }
                     }

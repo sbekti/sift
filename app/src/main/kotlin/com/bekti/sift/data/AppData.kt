@@ -55,6 +55,14 @@ data class SmbServer(
     val user: String = "",
     val requireEncryption: Boolean = true
 ) {
+    /** Whether [other] is the same share on the same server, so its files, and copies cached of them, match. */
+    fun sameShareAs(other: SmbServer) =
+        host.equals(other.host, ignoreCase = true) && port == other.port && share.equals(other.share, ignoreCase = true)
+
+    /** Whether [other] logs in to the same server as the same user, so a password saved for one fits the other. */
+    fun sameLoginAs(other: SmbServer) = host.equals(other.host, ignoreCase = true) && port == other.port &&
+        domain.equals(other.domain, ignoreCase = true) && user.equals(other.user, ignoreCase = true)
+
     companion object {
         const val DEFAULT_PORT = 445
     }

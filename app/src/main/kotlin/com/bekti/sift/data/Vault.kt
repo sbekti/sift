@@ -46,20 +46,19 @@ class Vault(context: Context) {
 
     suspend fun server(id: String): SmbServer? = servers.first().firstOrNull { it.id == id }
 
-    /** Adds or replaces [server]. A null [password] keeps the saved one. */
-    suspend fun saveServer(server: SmbServer, password: String?) {
-        if (password != null) {
-            withContext(Dispatchers.IO) {
-                if (password.isEmpty()) {
-                    secrets.delete(passwordName(server.id))
-                } else {
-                    secrets.put(passwordName(server.id), password.toByteArray())
-                }
+    /** Saves [server] with [password], empty for none, in place of the share [replaces] or of its own id. */
+    suspend fun saveServer(server: SmbServer, password: String, replaces: String = server.id) {
+        withContext(Dispatchers.IO) {
+            if (password.isEmpty()) {
+                secrets.delete(passwordName(server.id))
+            } else {
+                secrets.put(passwordName(server.id), password.toByteArray())
             }
+            if (replaces != server.id) secrets.delete(passwordName(replaces))
         }
         store.updateData { data ->
-            val servers = if (data.servers.any { it.id == server.id }) {
-                data.servers.map { if (it.id == server.id) server else it }
+            val servers = if (data.servers.any { it.id == replaces }) {
+                data.servers.map { if (it.id == replaces) server else it }
             } else {
                 data.servers + server
             }
