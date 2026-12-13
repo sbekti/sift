@@ -5,7 +5,8 @@
 # installed app signed with the real one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-image=sift-build:1
+# Named after the Dockerfile's contents, so a changed toolchain always gets a fresh image.
+image="sift-build:$(sha256sum Dockerfile | cut -c1-12)"
 signing="${XDG_DATA_HOME:-$HOME/.local/share}/sift"
 docker image inspect "$image" >/dev/null 2>&1 || docker build -t "$image" .
 if [[ ! -f "$signing/signing.p12" ]]; then
