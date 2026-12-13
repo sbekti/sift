@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.withIndex
 
 /** Photos and videos on this device, read through MediaStore. Folders are MediaStore relative paths. */
 class DeviceSource(private val resolver: ContentResolver) : MediaSource {
@@ -27,12 +28,12 @@ class DeviceSource(private val resolver: ContentResolver) : MediaSource {
         walkOf(location, it)
     }
 
-    /** Every photo and video under [location], read again whenever MediaStore changes. */
-    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    /** Every photo and video under [location], read at once and again whenever MediaStore changes. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun rowsUnder(location: Location): Flow<List<Row>> {
         val volume = location.source.removePrefix(PREFIX)
         return changes()
-            .debounce(CHANGE_QUIET_MS)
+            .firstAtOnceThenQuiet(CHANGE_QUIET_MS)
             .mapLatest { query(volume, location) }
             .flowOn(Dispatchers.IO)
     }
@@ -135,3 +136,11 @@ internal fun walkOf(location: Location, rows: List<Row>): Listing {
 
 /** A LIKE pattern matching every relative path under [path], with LIKE's wildcards escaped. */
 internal fun likePrefix(path: String): String = path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+/**
+ * Passes the first value at once, and each later one once [quietMs] pass without another, since changes come in
+ * bursts.
+ */
+@OptIn(FlowPreview::class)
+internal fun <T> Flow<T>.firstAtOnceThenQuiet(quietMs: Long): Flow<T> =
+    withIndex().debounce { if (it.index == 0) 0L else quietMs }.map { it.value }
