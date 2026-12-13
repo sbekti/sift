@@ -10,14 +10,22 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -58,6 +66,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -75,6 +84,7 @@ import com.bekti.sift.thumb.SmbImage
 import com.bekti.sift.thumb.SmbThumbnail
 import com.bekti.sift.ui.browser.FolderState
 import com.bekti.sift.ui.browser.FolderViewModel
+import com.bekti.sift.ui.browser.message
 import com.bekti.sift.ui.components.TooltipIconButton
 import kotlin.math.abs
 import kotlin.math.sign
@@ -118,11 +128,23 @@ fun ViewerScreen(
     var current by rememberSaveable { mutableStateOf(startUri) }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        val listing = (state as? FolderState.Loaded)?.listing ?: return@Box
-        val media = listing.media
+        val listing = when (val shown = state) {
+            FolderState.Loading -> null
+
+            is FolderState.Failed -> {
+                Waiting(onClose) { Problem(shown.error.message, viewModel::retry, onClose) }
+                return@Box
+            }
+
+            is FolderState.Loaded -> shown.listing
+        }
+        val media = listing?.media.orEmpty()
         val start = media.indexOfFirst { it.uri == current }
         // During a scan of subfolders, the photo may simply not be listed yet.
-        if (start < 0 && !listing.complete) return@Box
+        if (listing == null || (start < 0 && !listing.complete)) {
+            Waiting(onClose) { DelayedProgress() }
+            return@Box
+        }
         if (start < 0) {
             // The photo is gone, for example deleted by another app.
             LaunchedEffect(Unit) { onClose() }
@@ -138,6 +160,57 @@ fun ViewerScreen(
             }
         }
         Viewer(media, pager, startUri, slideSeconds, shuffle, onClose)
+    }
+}
+
+/** A screen in place of the photos while they load or after they failed to. Escape and Space close the viewer. */
+@Composable
+private fun Waiting(onClose: () -> Unit, content: @Composable () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .focusRequester(focus)
+            .focusable()
+            .onKeyEvent { event ->
+                val close = event.type == KeyEventType.KeyDown && (event.key == Key.Escape || event.key == Key.Spacebar)
+                if (close) onClose()
+                close
+            },
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+/** A spinner, once loading takes long enough to notice. */
+@Composable
+private fun DelayedProgress() {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(PROGRESS_AFTER_MS)
+        show = true
+    }
+    if (show) CircularProgressIndicator(color = Color.White)
+}
+
+/** What went wrong, with a way to try again or leave. */
+@Composable
+private fun Problem(message: Int, onRetry: () -> Unit, onClose: () -> Unit) {
+    Column(
+        Modifier.padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            stringResource(message),
+            color = Color.White,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            OutlinedButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+            Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
+        }
     }
 }
 
@@ -524,6 +597,8 @@ private fun pagingViewConfiguration(): ViewConfiguration {
 }
 
 private const val ZOOM_STEP = 1.5f
+
+private const val PROGRESS_AFTER_MS = 500L
 
 // 400% of the photo's own pixels, or of its size on screen when it is shown larger. A 12 MP photo fits a
 // 2560 x 1600 screen at about 53%, so it zooms to about 7.5 times its fitted size.
