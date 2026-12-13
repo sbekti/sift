@@ -157,19 +157,18 @@ class SmbThumbnailFetcher(
         return cache.write(thumbnailKey(media, sharp = true), WHOLE.withPermit { sharp(media) })
     }
 
-    /** The photo's stored preview, from about the first 128 KB of the file. Null when it has none. */
+    /** The photo's stored preview, from the start of the file. Null when it has none. */
     private suspend fun quick(media: Media): ByteArray? {
         val file = SmbFile.of(media.uri)
-        val name = media.name.lowercase()
+        val type = media.name.substringAfterLast('.').lowercase()
         return connections.withShare(file.serverId) { share ->
             share.openForReading(file.path).use { smb ->
-                when {
-                    name.endsWith(".heic") || name.endsWith(".heif") -> HeifThumbnail.extract(media.size, smb::readAt)
-                        ?.let { heif ->
-                            decode(ImageDecoder.createSource(ByteBuffer.wrap(heif)), QUICK_PX * 2)?.toJpeg()
-                        }
+                when (type) {
+                    "heic", "heif" -> HeifThumbnail.extract(media.size, smb::readAt)?.let { heif ->
+                        decode(ImageDecoder.createSource(ByteBuffer.wrap(heif)), QUICK_PX * 2)?.toJpeg()
+                    }
 
-                    name.endsWith(".jpg") || name.endsWith(".jpeg") -> exifPreview(smb.readAt(0, EXIF_HEAD))
+                    "jpg", "jpeg" -> readExifHead(read = smb::readAt)?.let(::exifPreview)
 
                     else -> null
                 }
@@ -239,7 +238,6 @@ class SmbThumbnailFetcher(
     }
 
     private companion object {
-        const val EXIF_HEAD = 128 * 1024
         const val FRAME_BLOCK = 256 * 1024
         const val FRAME_BLOCKS = 16
 
