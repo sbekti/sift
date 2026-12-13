@@ -29,9 +29,9 @@ fun ThumbnailsScreen(settings: Settings, onSettings: ((Settings) -> Settings) ->
     val scope = rememberCoroutineScope()
     val sizes = Settings.THUMBNAIL_CACHE_SIZES_MB
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    // Read again after clearing, and whenever the page opens.
-    var used by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(confirmClear) { used = app.cacheSize() }
+    // Thumbnails and full photos, read when the page opens and after clearing.
+    var used by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    LaunchedEffect(Unit) { used = app.cacheUsage() }
     val step = remember(settings.thumbnailCacheMb) {
         SliderState(
             sizes.indexOf(settings.thumbnailCacheMb).coerceAtLeast(0).toFloat(),
@@ -52,7 +52,11 @@ fun ThumbnailsScreen(settings: Settings, onSettings: ((Settings) -> Settings) ->
             onSettings { it.copy(thumbnailCacheMb = mb) }
         }
         ListItem(
-            supportingContent = { Text(used?.let { stringResource(R.string.cache_used, megabytes(it)) }.orEmpty()) },
+            supportingContent = {
+                used?.let { (thumbnails, photos) ->
+                    Text(stringResource(R.string.cache_used, megabytes(thumbnails), megabytes(photos)))
+                }
+            },
             modifier = Modifier.clickable { confirmClear = true }
         ) {
             Text(stringResource(R.string.clear_cache))
@@ -67,7 +71,7 @@ fun ThumbnailsScreen(settings: Settings, onSettings: ((Settings) -> Settings) ->
             onConfirm = {
                 scope.launch {
                     app.clearCaches()
-                    used = app.cacheSize()
+                    used = app.cacheUsage()
                 }
             },
             onDismiss = { confirmClear = false }

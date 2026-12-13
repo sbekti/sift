@@ -40,7 +40,7 @@
     <string name="sharpen_summary">Large tiles of network photos load the whole photo for a sharp thumbnail. Turn off to save data over a slow connection.</string>
     <string name="cache_size">Cache size</string>
     <string name="cache_size_summary">Thumbnails of network photos are kept on this device, never on the server.</string>
-    <string name="cache_used">%1$s used</string>
+    <string name="cache_used">Thumbnails use %1$s, full-size photos %2$s</string>
     <string name="clear_cache">Clear cache</string>
     <string name="clear_cache_title">Clear the cache?</string>
     <string name="clear_cache_text">Thumbnails and photos load again from the network as you browse. Nothing on the server changes.</string>

@@ -79,18 +79,27 @@ class ThumbnailCache(private val directory: File, maxBytes: Long) {
 
     val size get() = cache.size
 
-    /** Applies a new size limit. Thumbnails over it are dropped, least recently used first. */
+    /**
+     * Applies a new size limit. Thumbnails over it are dropped, least recently used first. The old cache closes
+     * before the new one opens, as two must never share the directory; a request meeting the closed one in
+     * between finds nothing cached.
+     */
+    @Synchronized
     fun resize(maxBytes: Long) {
         if (maxBytes == cache.maxSize) return
-        val old = cache
+        cache.shutdown()
         cache = build(maxBytes)
-        old.shutdown()
     }
 
     fun clear() = cache.clear()
 
+    fun remove(key: String) {
+        open { cache.remove(key) }
+    }
+
     fun read(key: String): FetchResult? {
-        val snapshot = cache.openSnapshot(key) ?: return null
+        val cache = cache
+        val snapshot = open { cache.openSnapshot(key) } ?: return null
         return SourceFetchResult(
             ImageSource(snapshot.data, cache.fileSystem, key, snapshot),
             JPEG,
@@ -100,7 +109,8 @@ class ThumbnailCache(private val directory: File, maxBytes: Long) {
 
     /** Saves [jpeg] under [key] and returns it as a fetch result, from the cache when it could be saved. */
     fun write(key: String, jpeg: ByteArray): FetchResult {
-        val editor = cache.openEditor(key)
+        val cache = cache
+        val editor = open { cache.openEditor(key) }
         if (editor != null) {
             try {
                 cache.fileSystem.write(editor.data) { write(jpeg) }
@@ -115,6 +125,13 @@ class ThumbnailCache(private val directory: File, maxBytes: Long) {
             JPEG,
             DataSource.NETWORK
         )
+    }
+
+    // Null when the cache closed for a resize at that moment.
+    private fun <T> open(action: () -> T): T? = try {
+        action()
+    } catch (_: IllegalStateException) {
+        null
     }
 
     private fun build(maxBytes: Long) =
@@ -154,7 +171,10 @@ class SmbThumbnailFetcher(
             val preview = QUICK.withPermit { quick(media) } ?: throw NoPreviewException()
             return cache.write(thumbnailKey(media, sharp = false), preview)
         }
-        return cache.write(thumbnailKey(media, sharp = true), WHOLE.withPermit { sharp(media) })
+        val sharp = cache.write(thumbnailKey(media, sharp = true), WHOLE.withPermit { sharp(media) })
+        // The sharp thumbnail serves quick requests too, so the preview no longer needs its space.
+        cache.remove(thumbnailKey(media, sharp = false))
+        return sharp
     }
 
     /** The photo's stored preview, from the start of the file. Null when it has none. */

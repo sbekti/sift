@@ -13,7 +13,7 @@ from source (see [Build](#build)).
   need a domain login.
 - Shows the small preview stored in each photo first, then a sharper thumbnail
   for large tiles, so a folder of thousands of photos fills the screen at once.
-- Keeps thumbnails in a cache on the device, 512 MB by default. It never writes
+- Keeps thumbnails in a cache on the device, 1 GB by default. It never writes
   anything to the server and never changes, moves, or deletes files.
 - Shows the photos of a folder and all folders under it with Include
   subfolders in the menu.

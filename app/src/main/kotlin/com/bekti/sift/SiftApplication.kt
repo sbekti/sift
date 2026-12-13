@@ -72,9 +72,9 @@ class SiftApplication :
         smbSource.forgetAll()
     }
 
-    /** Space the caches take on this device, in bytes. */
-    suspend fun cacheSize(): Long = withContext(Dispatchers.IO) {
-        thumbnails.size + (SingletonImageLoader.get(this@SiftApplication).diskCache?.size ?: 0)
+    /** Space the thumbnails and the full photos take on this device, in bytes. */
+    suspend fun cacheUsage(): Pair<Long, Long> = withContext(Dispatchers.IO) {
+        thumbnails.size to (SingletonImageLoader.get(this@SiftApplication).diskCache?.size ?: 0)
     }
 
     /** Drops what Sift keeps open or remembers for a share, after its settings changed or it was deleted. */

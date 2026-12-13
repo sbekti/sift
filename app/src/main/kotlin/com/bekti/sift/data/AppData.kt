@@ -21,7 +21,7 @@ data class Settings(
     /** The width of a grid tile, in dp. */
     val tileSize: Int = 112,
     /** How much space thumbnails of network photos may take on this device, in MB. */
-    val thumbnailCacheMb: Int = 512,
+    val thumbnailCacheMb: Int = 1024,
     /** Whether tiles larger than a photo's stored preview load the whole photo for a sharp thumbnail. */
     val sharpen: Boolean = true,
     /** The order of photos and videos, the same in every folder. */
