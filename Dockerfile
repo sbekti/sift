@@ -1,0 +1,30 @@
+# Build toolchain for Sift: JDK and Android SDK, at pinned versions.
+FROM eclipse-temurin:25-jdk-noble@sha256:847485bed395e7159821278f62e75615f5ecb3b963d81f39c0cb768af7d96215
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates curl unzip && \
+    rm -rf /var/lib/apt/lists/*
+
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}"
+RUN curl --retry 3 -fsSLo /tmp/cmdline-tools.zip \
+        https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip && \
+    echo '004febf4fc1c08a429c3a8bb9811ce5b48c69652  /tmp/cmdline-tools.zip' | sha1sum -c - && \
+    mkdir -p "${ANDROID_HOME}/cmdline-tools" && \
+    unzip -q /tmp/cmdline-tools.zip -d /tmp && \
+    mv /tmp/cmdline-tools "${ANDROID_HOME}/cmdline-tools/latest" && \
+    rm /tmp/cmdline-tools.zip && \
+    yes | sdkmanager --licenses > /dev/null && \
+    sdkmanager 'platform-tools' 'platforms;android-37.2' 'build-tools;37.0.0' && \
+    chmod -R a+rX "${ANDROID_HOME}"
+
+# Builds run as the host user, so output files keep their owner. Some tools need
+# that UID in /etc/passwd, so the entrypoint adds it. This image is only for builds.
+RUN chmod a+w /etc/passwd && \
+    printf '%s\n' '#!/bin/sh' \
+        'id -un >/dev/null 2>&1 || echo "builder:x:$(id -u):$(id -g):builder:${HOME:-/tmp}:/bin/sh" >> /etc/passwd' \
+        'exec "$@"' > /usr/local/bin/entrypoint && \
+    chmod 755 /usr/local/bin/entrypoint
+
+ENTRYPOINT ["/usr/local/bin/entrypoint"]
+WORKDIR /project

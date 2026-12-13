@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Builds a release APK, installs it on the device, and opens it.
+# Needs adb from Android platform-tools on PATH, or set ADB. Set ANDROID_SERIAL
+# when more than one device is connected.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+adb="${ADB:-adb}"
+app=com.bekti.sift
+scripts/build-apk release
+"$adb" install -r app/build/outputs/apk/release/app-release.apk
+"$adb" shell am start -W -n "$app/.MainActivity" >/dev/null
+version=$("$adb" shell dumpsys package "$app" | sed -n 's/.*versionName=//p' | head -1)
+echo "Sift $version is on $("$adb" shell getprop ro.product.model)"

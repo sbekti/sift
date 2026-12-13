@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Builds the APK and runs unit tests. A release build also checks formatting and runs lint, as CI does.
+# Usage: scripts/build-apk [release|debug]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "${1:-release}" in
+    release) tasks=(spotlessCheck :app:assembleRelease :app:testDebugUnitTest :app:lintRelease) ;;
+    debug) tasks=(:app:assembleDebug :app:testDebugUnitTest) ;;
+    *) echo 'Usage: scripts/build-apk [release|debug]' >&2; exit 2 ;;
+esac
+scripts/gradle-docker "${tasks[@]}"

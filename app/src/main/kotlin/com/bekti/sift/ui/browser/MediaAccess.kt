@@ -1,0 +1,83 @@
+package com.bekti.sift.ui.browser
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
+
+/** How much of this device's photos and videos Sift may read. */
+enum class MediaAccess { All, Selected, None }
+
+/** What to ask for: on Android 14 and later, people may also grant only the photos they pick. */
+private val mediaPermissions = when {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+    )
+
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO
+    )
+
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+private fun Context.granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+private fun Context.mediaAccess(): MediaAccess = when {
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ->
+        if (granted(Manifest.permission.READ_EXTERNAL_STORAGE)) MediaAccess.All else MediaAccess.None
+
+    granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO) -> MediaAccess.All
+
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> MediaAccess.Selected
+
+    else -> MediaAccess.None
+}
+
+/** The current access, checked again whenever the screen resumes, and a way to ask for more. */
+class MediaAccessState(val access: MediaAccess, val deniedForGood: Boolean, val request: () -> Unit)
+
+@Composable
+fun rememberMediaAccess(): MediaAccessState {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    var access by remember { mutableStateOf(context.mediaAccess()) }
+    // Android stops showing its dialog after repeated denials. Then only the app's settings page can grant access.
+    var deniedForGood by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        access = context.mediaAccess()
+        deniedForGood = access == MediaAccess.None &&
+            mediaPermissions.none { activity?.shouldShowRequestPermissionRationale(it) == true }
+    }
+    LifecycleResumeEffect(Unit) {
+        access = context.mediaAccess()
+        onPauseOrDispose {}
+    }
+    return MediaAccessState(access, deniedForGood) {
+        if (deniedForGood) {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
+            )
+        } else {
+            launcher.launch(mediaPermissions)
+        }
+    }
+}

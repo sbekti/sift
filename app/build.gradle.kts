@@ -1,0 +1,93 @@
+// Every build is signed with the Sift key when scripts/gradle-docker provides it, so a
+// debug build and a release build are the same app and replace each other on a device.
+val signingDir = providers.environmentVariable("SIFT_SIGNING").orNull?.let(::File)
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+android {
+    namespace = "com.bekti.sift"
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+        }
+    }
+    buildToolsVersion = libs.versions.android.buildTools.get()
+
+    defaultConfig {
+        applicationId = "com.bekti.sift"
+        minSdk = libs.versions.android.minSdk.get().toInt()
+        targetSdk = libs.versions.android.targetSdk.get().toInt()
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    signingConfigs {
+        if (signingDir != null) {
+            create("sift") {
+                storeFile = signingDir.resolve("signing.p12")
+                storeType = "pkcs12"
+                storePassword = signingDir.resolve("signing-password").readText().trim()
+                keyAlias = "sift"
+                keyPassword = storePassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        signingConfigs.findByName("sift")?.let { key ->
+            getByName("debug").signingConfig = key
+            getByName("release").signingConfig = key
+        }
+    }
+
+    buildFeatures { compose = true }
+
+    packaging {
+        // Duplicate metadata in BouncyCastle and smbj's dependencies, unused on Android.
+        resources.excludes += listOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES")
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.material3.adaptive)
+    implementation(libs.androidx.material3.adaptive.navigation3)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.datastore)
+    implementation(libs.coil.compose)
+    implementation(libs.telephoto.zoomable.image.coil3)
+    implementation(libs.androidx.exifinterface)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui.compose.material3)
+    implementation(libs.smbj)
+    implementation(libs.bouncycastle.bcprov)
+    implementation(libs.slf4j.nop)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+}

@@ -1,0 +1,251 @@
+package com.bekti.sift.ui.browser
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.bekti.sift.R
+import com.bekti.sift.source.Folder
+import com.bekti.sift.source.Listing
+import com.bekti.sift.source.Media
+import com.bekti.sift.thumb.DeviceThumbnail
+import com.bekti.sift.thumb.NoPreviewException
+import com.bekti.sift.thumb.QUICK_PX
+import com.bekti.sift.thumb.SmbThumbnail
+import kotlin.math.ceil
+import kotlinx.coroutines.delay
+
+/**
+ * Subfolders as compact tiles, then photos and videos as square tiles about [tileSize] dp wide.
+ * Pinching with two fingers scales the tiles through [onZoom]. With a keyboard, the arrow keys move
+ * between tiles and Enter or Space opens one.
+ */
+@Composable
+fun MediaGrid(
+    listing: Listing,
+    tileSize: Float,
+    contentPadding: PaddingValues,
+    onOpenFolder: (Folder) -> Unit,
+    onOpenMedia: (Media) -> Unit,
+    lastViewed: String?,
+    sharpen: Boolean,
+    onZoom: (Float) -> Unit,
+    onZoomEnd: () -> Unit
+) {
+    val grid = rememberLazyGridState()
+    val inputMode = LocalInputModeManager.current
+    val lastViewedFocus = remember { FocusRequester() }
+    // Back from the viewer, the photo it showed last comes into view, once, and with a keyboard it
+    // takes focus, so the arrow keys go on from there.
+    var shown by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(lastViewed, listing) {
+        if (lastViewed == null || lastViewed == shown) return@LaunchedEffect
+        val index = listing.media.indexOfFirst { it.uri == lastViewed }.takeIf { it >= 0 } ?: return@LaunchedEffect
+        shown = lastViewed
+        val item = listing.firstMediaItem + index
+        if (grid.layoutInfo.visibleItemsInfo.none { it.index == item }) grid.scrollToItem(item)
+        if (inputMode.inputMode == InputMode.Keyboard) {
+            withFrameNanos {}
+            lastViewedFocus.requestFocus()
+        }
+    }
+    val tilePx = with(LocalDensity.current) { tileSize.dp.toPx() }
+    val zoom by rememberUpdatedState(onZoom)
+    val zoomEnd by rememberUpdatedState(onZoomEnd)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(tileSize.dp),
+        state = grid,
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
+        verticalArrangement = Arrangement.spacedBy(TILE_GAP),
+        modifier = Modifier.fillMaxSize().pinchToZoom({ zoom(it) }, { zoomEnd() })
+    ) {
+        // Folder tiles are as many columns wide as it takes for a short name to fit.
+        val folderSpan = ceil(FOLDER_WIDTH / tileSize).toInt()
+        items(
+            listing.folders,
+            key = { "folder:${it.location.path}" },
+            span = { GridItemSpan(folderSpan.coerceAtMost(maxLineSpan)) },
+            contentType = { "folder" }
+        ) { folder ->
+            FolderTile(folder, onClick = { onOpenFolder(folder) })
+        }
+        if (listing.folders.isNotEmpty()) {
+            // Starts the photos on a line of their own.
+            item(key = "gap", span = { GridItemSpan(maxLineSpan) }, contentType = "gap") {}
+        }
+        items(listing.media, key = { it.uri }, contentType = { "media" }) { media ->
+            Tile(
+                media,
+                sharpen = sharpen && tilePx > QUICK_PX,
+                focus = if (media.uri == lastViewed) lastViewedFocus else null,
+                onClick = { onOpenMedia(media) }
+            )
+        }
+    }
+}
+
+/** The grid's index of the first photo or video: after the folders and the gap that ends them. */
+private val Listing.firstMediaItem get() = if (folders.isEmpty()) 0 else folders.size + 1
+
+@Composable
+private fun FolderTile(folder: Folder, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.padding(4.dp).height(56.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp)
+        ) {
+            Icon(painterResource(R.drawable.ic_folder), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                folder.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun Tile(media: Media, sharpen: Boolean, focus: FocusRequester?, onClick: () -> Unit) {
+    // Photos would hide the usual faint focus highlight, so a focused tile gets a border.
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+    ) {
+        if (media.uri.startsWith("smb://")) {
+            // A video's frame is its only thumbnail.
+            NetworkThumbnail(media, sharpen && !media.video)
+        } else {
+            AsyncImage(
+                model = DeviceThumbnail(media),
+                contentDescription = media.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (media.video) {
+            Icon(
+                painterResource(R.drawable.ic_play_circle),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(20.dp)
+            )
+        }
+        if (focused) Box(Modifier.matchParentSize().border(3.dp, MaterialTheme.colorScheme.primary))
+    }
+}
+
+/**
+ * The photo's stored preview at once, then, for tiles larger than it, a sharp thumbnail over it. A
+ * photo without a stored preview gets only the sharp one. Sharp ones load only for tiles that stay on
+ * screen for a moment, so fast scrolling never reads whole photos.
+ */
+@Composable
+private fun NetworkThumbnail(media: Media, sharpen: Boolean) {
+    var noPreview by remember(media.uri) { mutableStateOf(false) }
+    var sharp by remember(media.uri) { mutableStateOf(false) }
+    val wantSharp = sharpen || noPreview
+    LaunchedEffect(media.uri, wantSharp) {
+        if (wantSharp) {
+            delay(SHARPEN_AFTER_MS)
+            sharp = true
+        }
+    }
+    AsyncImage(
+        model = SmbThumbnail(media, sharp = false),
+        contentDescription = media.name,
+        contentScale = ContentScale.Crop,
+        onError = { if (it.result.throwable is NoPreviewException) noPreview = true },
+        modifier = Modifier.fillMaxSize()
+    )
+    if (sharp && wantSharp) {
+        AsyncImage(
+            model = SmbThumbnail(media, sharp = true),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+private const val SHARPEN_AFTER_MS = 300L
+
+/** Two-finger pinches go to [onZoom] before the grid scrolls. One finger still scrolls. */
+private fun Modifier.pinchToZoom(onZoom: (Float) -> Unit, onZoomEnd: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var zoomed = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } >= 2) {
+                val change = event.calculateZoom()
+                if (change != 1f) {
+                    onZoom(change)
+                    zoomed = true
+                }
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+        if (zoomed) onZoomEnd()
+    }
+}
+
+private val TILE_GAP = 2.dp
+
+private const val FOLDER_WIDTH = 176f

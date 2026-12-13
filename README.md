@@ -1,0 +1,107 @@
+# Sift
+
+Sift is a fast photo and video browser for Android tablets, phones, and
+Chromebooks. It browses folders on the device and on SMB network shares, shows
+a grid of thumbnails almost at once, and opens photos full screen.
+
+It is under active development. There are no releases yet, so you build it
+from source (see [Build](#build)).
+
+## What it does
+
+- Browses the device's storage and SMB network shares, including shares that
+  need a domain login.
+- Shows the small preview stored in each photo first, then a sharper thumbnail
+  for large tiles, so a folder of thousands of photos fills the screen at once.
+- Keeps thumbnails in a cache on the device, 512 MB by default. It never writes
+  anything to the server and never changes, moves, or deletes files.
+- Shows the photos of a folder and all folders under it with Include
+  subfolders in the menu.
+- Sorts by name, date modified, size, or type, either way.
+- Keeps bookmarked folders in the sidebar.
+- Opens photos full screen with pinch and double-tap zoom, plays videos, and
+  runs a slideshow.
+- Works from a keyboard: Space opens the selected photo and closes it again.
+
+## Keyboard shortcuts
+
+In the grid:
+
+| Shortcut | Action |
+|---|---|
+| Arrows | Move between folders and photos |
+| Enter, Space | Open the selected folder or photo |
+| Backspace | Go to the parent folder |
+| +, - | Larger, smaller thumbnails |
+
+In the viewer:
+
+| Shortcut | Action |
+|---|---|
+| Left, Right, Page Up, Page Down | Previous photo, next photo |
+| Space, Escape | Close the viewer and return to the photo in the grid |
+| +, -, 0 | Zoom in, zoom out, fit the photo |
+| F | Hide or show the bars |
+| K | Play or pause a video |
+| S | Start or stop the slideshow |
+
+## Gestures
+
+- Pinch the grid to change the thumbnail size.
+- In the viewer, swipe sideways to move between photos, drag down to close, and
+  swipe up for the details. Pinch photos and videos to zoom; double-tap steps
+  through fit, fill the screen, and 100%. While zoomed in, a swipe pans the
+  picture; keep swiping past its edge to move to the next one. Tap to hide or
+  show the bars and video controls; zooming in hides them until the picture is
+  back at fit.
+
+## Network shares
+
+Add a share in Settings > Network shares. It needs the server and the share
+name, and may have a start folder, a domain, and a user. The user can also be
+written as `DOMAIN\user`. Test connection checks the details before you save.
+
+Sift connects over SMB 2 and 3 and encrypts the connection whenever the
+server can. With Require encryption on, it refuses servers that can't. The
+password is encrypted with a key kept in Android Keystore.
+
+## Build
+
+You need a Linux machine with Docker. The image in `Dockerfile` pins the JDK
+and the Android SDK, so the machine needs nothing else. To install on a device
+you also need `adb` from Android platform-tools. Sift runs on Android 12 or
+later.
+
+```sh
+scripts/build-apk              # release APK, unit tests, formatting check, and lint
+scripts/build-apk debug        # debug APK and unit tests
+scripts/deploy                 # release build, install on a device, and open
+```
+
+Builds are signed with a key in `${XDG_DATA_HOME:-~/.local/share}/sift`.
+`CREATE_SIGNING_KEY=1` creates one on the first build. Debug and release builds
+share one application ID (`com.bekti.sift`), so a device only ever has one
+Sift. Keep the key: Android only installs an update signed with the same key.
+
+CI builds the release APK with a throwaway key on every push to `main` and
+every pull request, and keeps it as a build artifact.
+
+## Tests
+
+Unit tests run with every build. They cover sorting, folder listings and
+subfolder scans, SMB errors and user names, thumbnail cache keys, photo
+details, block reads for network video, the slideshow order, and double-tap
+zoom steps. Browsing, thumbnails, gestures, and playback are tested by hand on a
+device against local storage and an SMB share.
+
+## Acknowledgments
+
+Sift uses [smbj](https://github.com/hierynomus/smbj) for SMB,
+[Coil](https://github.com/coil-kt/coil) for images,
+[Telephoto](https://github.com/saket/telephoto) for zooming,
+[Media3](https://github.com/androidx/media) for video, and
+[Material Symbols](https://fonts.google.com/icons) for icons.
+
+## License
+
+GPL-3.0. See `LICENSE`.

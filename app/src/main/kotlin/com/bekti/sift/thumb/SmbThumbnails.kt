@@ -1,0 +1,286 @@
+package com.bekti.sift.thumb
+
+import android.graphics.ImageDecoder
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
+import coil3.ImageLoader
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.key.Keyer
+import coil3.request.Options
+import com.bekti.sift.smb.BlockReader
+import com.bekti.sift.smb.SmbConnections
+import com.bekti.sift.smb.SmbFile
+import com.bekti.sift.smb.copyTo
+import com.bekti.sift.smb.openForReading
+import com.bekti.sift.smb.readAt
+import com.bekti.sift.source.Media
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import okio.Path.Companion.toOkioPath
+import okio.buffer
+
+/**
+ * A grid thumbnail of a photo or video on a network share. A quick one is the small preview stored in
+ * the photo, read in one small request. A sharp one is the photo itself, read in full and scaled down
+ * to [SHARP_PX], for tiles larger than a preview. A video has one kind only: a frame of it, [SHARP_PX]
+ * on its long side, kept as the quick one.
+ */
+data class SmbThumbnail(val media: Media, val sharp: Boolean)
+
+/**
+ * The photo stores no preview, so only a sharp thumbnail can show it. The grid asks for one when the
+ * tile stays on screen, rather than reading whole photos for tiles that only flash past.
+ */
+class NoPreviewException : Exception("No stored preview")
+
+/** A photo on a network share at full size, for the viewer. */
+data class SmbImage(val media: Media)
+
+/** The long side of a sharp thumbnail, in pixels. */
+const val SHARP_PX = 640
+
+/** The largest tile, in pixels, that a quick thumbnail still looks clean in. */
+const val QUICK_PX = 256
+
+/** Bumped when the way thumbnails are made changes, so old ones are made again. */
+private const val VERSION = 1
+
+private fun Media.version() = "$uri:$size:$modified"
+
+fun thumbnailKey(media: Media, sharp: Boolean) =
+    "smb-thumbnail:$VERSION:${if (sharp) "sharp" else "quick"}:${media.version()}"
+
+private fun imageKey(media: Media) = "smb-image:$VERSION:${media.version()}"
+
+class SmbThumbnailKeyer : Keyer<SmbThumbnail> {
+    override fun key(data: SmbThumbnail, options: Options) = thumbnailKey(data.media, data.sharp)
+}
+
+class SmbImageKeyer : Keyer<SmbImage> {
+    override fun key(data: SmbImage, options: Options) = imageKey(data.media)
+}
+
+/**
+ * Thumbnails of network photos on this device, least recently used first out, within a size the
+ * person sets. Nothing is ever written to the server.
+ */
+class ThumbnailCache(private val directory: File, maxBytes: Long) {
+    @Volatile
+    private var cache = build(maxBytes)
+
+    val size get() = cache.size
+
+    /** Applies a new size limit. Thumbnails over it are dropped, least recently used first. */
+    fun resize(maxBytes: Long) {
+        if (maxBytes == cache.maxSize) return
+        val old = cache
+        cache = build(maxBytes)
+        old.shutdown()
+    }
+
+    fun clear() = cache.clear()
+
+    fun read(key: String): FetchResult? {
+        val snapshot = cache.openSnapshot(key) ?: return null
+        return SourceFetchResult(
+            ImageSource(snapshot.data, cache.fileSystem, key, snapshot),
+            JPEG,
+            DataSource.DISK
+        )
+    }
+
+    /** Saves [jpeg] under [key] and returns it as a fetch result, from the cache when it could be saved. */
+    fun write(key: String, jpeg: ByteArray): FetchResult {
+        val editor = cache.openEditor(key)
+        if (editor != null) {
+            try {
+                cache.fileSystem.write(editor.data) { write(jpeg) }
+                editor.commit()
+            } catch (_: Exception) {
+                // The thumbnail still shows. It just isn't kept.
+                editor.abort()
+            }
+        }
+        return read(key) ?: SourceFetchResult(
+            ImageSource(okio.Buffer().write(jpeg), cache.fileSystem),
+            JPEG,
+            DataSource.NETWORK
+        )
+    }
+
+    private fun build(maxBytes: Long) =
+        DiskCache.Builder().directory(directory.toOkioPath()).maxSizeBytes(maxBytes).build()
+
+    private companion object {
+        const val JPEG = "image/jpeg"
+    }
+}
+
+/**
+ * Makes grid thumbnails of network photos. Quick ones are read up to 16 at a time; more in flight on
+ * one connection lowered throughput. Whole-photo reads for sharp ones go four at a time, which fills
+ * the link without holding up quick ones.
+ */
+class SmbThumbnailFetcher(
+    private val data: SmbThumbnail,
+    private val options: Options,
+    private val cache: ThumbnailCache,
+    private val connections: SmbConnections
+) : Fetcher {
+    override suspend fun fetch(): FetchResult {
+        val media = data.media
+        val readCache = options.diskCachePolicy.readEnabled
+        if (media.video) {
+            if (readCache) cache.read(thumbnailKey(media, sharp = false))?.let { return it }
+            return cache.write(thumbnailKey(media, sharp = false), WHOLE.withPermit { frame(media) })
+        }
+        if (readCache) {
+            cache.read(thumbnailKey(media, data.sharp))?.let { return it }
+            // A photo without a preview has only a sharp thumbnail, which serves quick requests too.
+            if (!data.sharp) cache.read(thumbnailKey(media, sharp = true))?.let { return it }
+        }
+        if (!data.sharp) {
+            val preview = QUICK.withPermit { quick(media) } ?: throw NoPreviewException()
+            return cache.write(thumbnailKey(media, sharp = false), preview)
+        }
+        return cache.write(thumbnailKey(media, sharp = true), WHOLE.withPermit { sharp(media) })
+    }
+
+    /** The photo's stored preview, from about the first 128 KB of the file. Null when it has none. */
+    private suspend fun quick(media: Media): ByteArray? {
+        val file = SmbFile.of(media.uri)
+        val name = media.name.lowercase()
+        return connections.withShare(file.serverId) { share ->
+            share.openForReading(file.path).use { smb ->
+                when {
+                    name.endsWith(".heic") || name.endsWith(".heif") -> HeifThumbnail.extract(media.size, smb::readAt)
+                        ?.let { heif -> decode(heif, QUICK_PX * 2)?.toJpeg() }
+
+                    name.endsWith(".jpg") || name.endsWith(".jpeg") -> exifPreview(smb.readAt(0, EXIF_HEAD))
+
+                    else -> null
+                }
+            }
+        }
+    }
+
+    /** The whole photo, scaled down to [SHARP_PX] on its long side, as JPEG. */
+    private suspend fun sharp(media: Media): ByteArray {
+        val file = SmbFile.of(media.uri)
+        val bytes = connections.withShare(file.serverId) { share ->
+            share.openForReading(file.path).use { smb ->
+                ByteArrayOutputStream(media.size.toInt()).also { smb.copyTo(it) }
+            }
+        }.toByteArray()
+        return checkNotNull(decode(bytes, SHARP_PX)) { "Can't decode ${media.name}" }.toJpeg()
+    }
+
+    /**
+     * A frame of the video, read through the platform's media reader, which asks only for the parts it
+     * needs: the index and a key frame, usually a few hundred KB.
+     */
+    private suspend fun frame(media: Media): ByteArray {
+        val file = SmbFile.of(media.uri)
+        val job = currentCoroutineContext().job
+        val frame = connections.withShare(file.serverId) { share ->
+            share.openForReading(file.path).use { smb ->
+                val reader = BlockReader(media.size, FRAME_BLOCK, FRAME_BLOCKS, smb::readAt)
+                MediaMetadataRetriever().use { retriever ->
+                    retriever.setDataSource(
+                        object : MediaDataSource() {
+                            // The reader blocks, so a cancelled request ends it by failing its reads.
+                            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) =
+                                if (job.isActive) reader.read(position, buffer, offset, size) else -1
+
+                            override fun getSize() = media.size
+
+                            override fun close() {}
+                        }
+                    )
+                    // A negative time lets the reader pick a frame that represents the video.
+                    retriever.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, SHARP_PX, SHARP_PX)
+                }
+            }
+        }
+        return checkNotNull(frame) { "No frame in ${media.name}" }.toJpeg()
+    }
+
+    class Factory(private val cache: ThumbnailCache, private val connections: SmbConnections) :
+        Fetcher.Factory<SmbThumbnail> {
+        override fun create(data: SmbThumbnail, options: Options, imageLoader: ImageLoader) =
+            SmbThumbnailFetcher(data, options, cache, connections)
+    }
+
+    private companion object {
+        const val EXIF_HEAD = 128 * 1024
+        const val FRAME_BLOCK = 256 * 1024
+        const val FRAME_BLOCKS = 16
+
+        // Semaphores rather than limited dispatchers, because the reads switch to the IO dispatcher inside.
+        val QUICK = Semaphore(16)
+        val WHOLE = Semaphore(4)
+    }
+}
+
+/** Decodes [encoded] no larger than [longSide] pixels, upright, in memory that can be re-encoded. */
+private fun decode(encoded: ByteArray, longSide: Int) = runCatching {
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(encoded))) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val scale = longSide.toFloat() / maxOf(info.size.width, info.size.height)
+        if (scale < 1f) {
+            decoder.setTargetSize(
+                (info.size.width * scale).toInt().coerceAtLeast(1),
+                (info.size.height * scale).toInt().coerceAtLeast(1)
+            )
+        }
+    }
+}.getOrNull()
+
+/**
+ * Reads a network photo in full into the image loader's disk cache, so the viewer can decode tiles of
+ * it as it zooms, and the photos beside the current one can load ahead.
+ */
+class SmbImageFetcher(
+    private val data: SmbImage,
+    private val imageLoader: ImageLoader,
+    private val connections: SmbConnections
+) : Fetcher {
+    override suspend fun fetch(): FetchResult {
+        val media = data.media
+        val key = imageKey(media)
+        val cache = checkNotNull(imageLoader.diskCache)
+        cache.openSnapshot(key)?.let { return result(cache, key, it, DataSource.DISK) }
+        val editor = checkNotNull(cache.openEditor(key)) { "Already loading ${media.name}" }
+        try {
+            val file = SmbFile.of(media.uri)
+            connections.withShare(file.serverId) { share ->
+                share.openForReading(file.path).use { smb ->
+                    cache.fileSystem.sink(editor.data).buffer().outputStream().use { smb.copyTo(it) }
+                }
+            }
+        } catch (failure: Throwable) {
+            editor.abort()
+            throw failure
+        }
+        val snapshot = checkNotNull(editor.commitAndOpenSnapshot()) { "Cache lost ${media.name}" }
+        return result(cache, key, snapshot, DataSource.NETWORK)
+    }
+
+    private fun result(cache: DiskCache, key: String, snapshot: DiskCache.Snapshot, from: DataSource) =
+        SourceFetchResult(ImageSource(snapshot.data, cache.fileSystem, key, snapshot), null, from)
+
+    class Factory(private val connections: SmbConnections) : Fetcher.Factory<SmbImage> {
+        override fun create(data: SmbImage, options: Options, imageLoader: ImageLoader) =
+            SmbImageFetcher(data, imageLoader, connections)
+    }
+}
