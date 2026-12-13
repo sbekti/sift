@@ -71,7 +71,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
@@ -284,14 +287,18 @@ private fun Viewer(
     val latest by rememberUpdatedState(media)
     KeepScreenOn(slideshow || player.isPlaying())
     if (slideshow) {
-        // Starts over whenever the page changes, also by hand, so each photo gets its full time.
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        // Starts over whenever the page changes, also by hand, so each photo gets its full time. It waits
+        // while the app is out of sight, and the photo shown then gets its full time again on return.
         LaunchedEffect(pager.settledPage) {
-            delay(slideSeconds * 1000L)
-            val next = nextSlide(latest, pager.settledPage, shuffle)
-            when {
-                next == null -> toggleSlideshow()
-                next == pager.settledPage + 1 -> pager.animateScrollToPage(next)
-                else -> pager.scrollToPage(next)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                delay(slideSeconds * 1000L)
+                val next = nextSlide(latest, pager.settledPage, shuffle)
+                when {
+                    next == null -> toggleSlideshow()
+                    next == pager.settledPage + 1 -> pager.animateScrollToPage(next)
+                    else -> pager.scrollToPage(next)
+                }
             }
         }
     }
