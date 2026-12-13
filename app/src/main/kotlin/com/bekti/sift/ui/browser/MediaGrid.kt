@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.bekti.sift.R
+import com.bekti.sift.SiftApplication
 import com.bekti.sift.source.Folder
 import com.bekti.sift.source.Listing
 import com.bekti.sift.source.Media
@@ -56,8 +59,10 @@ import com.bekti.sift.thumb.DeviceThumbnail
 import com.bekti.sift.thumb.NoPreviewException
 import com.bekti.sift.thumb.QUICK_PX
 import com.bekti.sift.thumb.SmbThumbnail
+import com.bekti.sift.thumb.nearestFirst
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Subfolders as compact tiles, then photos and videos as square tiles about [tileSize] dp wide.
@@ -91,6 +96,20 @@ fun MediaGrid(
         if (inputMode.inputMode == InputMode.Keyboard) {
             withFrameNanos {}
             lastViewedFocus.requestFocus()
+        }
+    }
+    // Previews of a network folder's photos load in the background while the grid rests, nearest to the screen first.
+    if (listing.media.firstOrNull()?.uri?.startsWith("smb://") == true) {
+        val app = LocalContext.current.applicationContext as SiftApplication
+        LaunchedEffect(listing, grid) {
+            snapshotFlow { grid.isScrollInProgress }.collectLatest { scrolling ->
+                if (scrolling) return@collectLatest
+                delay(WARM_AFTER_MS)
+                val visible = grid.layoutInfo.visibleItemsInfo
+                val first = (visible.firstOrNull()?.index ?: 0) - listing.firstMediaItem
+                val last = (visible.lastOrNull()?.index ?: -1) - listing.firstMediaItem
+                app.warmer.warm(nearestFirst(listing.media.size, first, last).map { listing.media[it] })
+            }
         }
     }
     val tilePx = with(LocalDensity.current) { tileSize.dp.toPx() }
@@ -225,6 +244,9 @@ private fun NetworkThumbnail(media: Media, sharpen: Boolean) {
 }
 
 private const val SHARPEN_AFTER_MS = 300L
+
+// Long enough for the tiles on screen to ask for their thumbnails first.
+private const val WARM_AFTER_MS = 500L
 
 /** Two-finger pinches go to [onZoom] before the grid scrolls. One finger still scrolls. */
 private fun Modifier.pinchToZoom(onZoom: (Float) -> Unit, onZoomEnd: () -> Unit): Modifier = pointerInput(Unit) {

@@ -13,6 +13,8 @@ from source (see [Build](#build)).
   need a domain login.
 - Shows the small preview stored in each photo first, then a sharper thumbnail
   for large tiles, so a folder of thousands of photos fills the screen at once.
+- While the grid rests on a network folder, loads the rest of its previews in
+  the background, nearest first, on unmetered networks only.
 - Keeps thumbnails in a cache on the device, 1 GB by default. It never writes
   anything to the server and never changes, moves, or deletes files.
 - Shows the photos of a folder and all folders under it with Include

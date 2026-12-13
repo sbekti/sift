@@ -11,6 +11,8 @@
 
     <!-- Network shares. Android 17 also asks before an app reaches devices on the local network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Warming thumbnails in the background only on unmetered networks. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <application

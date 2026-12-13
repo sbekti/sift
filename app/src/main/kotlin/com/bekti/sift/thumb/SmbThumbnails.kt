@@ -79,6 +79,8 @@ class ThumbnailCache(private val directory: File, maxBytes: Long) {
 
     val size get() = cache.size
 
+    val maxSize get() = cache.maxSize
+
     /**
      * Applies a new size limit. Thumbnails over it are dropped, least recently used first. The old cache closes
      * before the new one opens, as two must never share the directory; a request meeting the closed one in
@@ -107,8 +109,24 @@ class ThumbnailCache(private val directory: File, maxBytes: Long) {
         )
     }
 
+    /** Whether a thumbnail is saved under [key]. */
+    fun contains(key: String): Boolean {
+        val cache = cache
+        return open { cache.openSnapshot(key)?.use { true } } ?: false
+    }
+
     /** Saves [jpeg] under [key] and returns it as a fetch result, from the cache when it could be saved. */
     fun write(key: String, jpeg: ByteArray): FetchResult {
+        save(key, jpeg)
+        return read(key) ?: SourceFetchResult(
+            ImageSource(okio.Buffer().write(jpeg), cache.fileSystem),
+            JPEG,
+            DataSource.NETWORK
+        )
+    }
+
+    /** Saves [jpeg] under [key], unless the cache can't take it now. */
+    fun save(key: String, jpeg: ByteArray) {
         val cache = cache
         val editor = open { cache.openEditor(key) }
         if (editor != null) {
@@ -120,11 +138,6 @@ class ThumbnailCache(private val directory: File, maxBytes: Long) {
                 editor.abort()
             }
         }
-        return read(key) ?: SourceFetchResult(
-            ImageSource(okio.Buffer().write(jpeg), cache.fileSystem),
-            JPEG,
-            DataSource.NETWORK
-        )
     }
 
     // Null when the cache closed for a resize at that moment.
@@ -160,7 +173,7 @@ class SmbThumbnailFetcher(
         val readCache = options.diskCachePolicy.readEnabled
         if (media.video) {
             if (readCache) cache.read(thumbnailKey(media, sharp = false))?.let { return it }
-            return cache.write(thumbnailKey(media, sharp = false), WHOLE.withPermit { frame(media) })
+            return cache.write(thumbnailKey(media, sharp = false), wholeReads.withPermit { frame(media) })
         }
         if (readCache) {
             cache.read(thumbnailKey(media, data.sharp))?.let { return it }
@@ -168,32 +181,13 @@ class SmbThumbnailFetcher(
             if (!data.sharp) cache.read(thumbnailKey(media, sharp = true))?.let { return it }
         }
         if (!data.sharp) {
-            val preview = QUICK.withPermit { quick(media) } ?: throw NoPreviewException()
+            val preview = previewReads.withPermit { storedPreview(media, connections) } ?: throw NoPreviewException()
             return cache.write(thumbnailKey(media, sharp = false), preview)
         }
-        val sharp = cache.write(thumbnailKey(media, sharp = true), WHOLE.withPermit { sharp(media) })
+        val sharp = cache.write(thumbnailKey(media, sharp = true), wholeReads.withPermit { sharp(media) })
         // The sharp thumbnail serves quick requests too, so the preview no longer needs its space.
         cache.remove(thumbnailKey(media, sharp = false))
         return sharp
-    }
-
-    /** The photo's stored preview, from the start of the file. Null when it has none. */
-    private suspend fun quick(media: Media): ByteArray? {
-        val file = SmbFile.of(media.uri)
-        val type = media.name.substringAfterLast('.').lowercase()
-        return connections.withShare(file.serverId) { share ->
-            share.openForReading(file.path).use { smb ->
-                when (type) {
-                    "heic", "heif" -> HeifThumbnail.extract(media.size, smb::readAt)?.let { heif ->
-                        decode(ImageDecoder.createSource(ByteBuffer.wrap(heif)), QUICK_PX * 2)?.toJpeg()
-                    }
-
-                    "jpg", "jpeg" -> readExifHead(read = smb::readAt)?.let(::exifPreview)
-
-                    else -> null
-                }
-            }
-        }
     }
 
     /**
@@ -260,12 +254,31 @@ class SmbThumbnailFetcher(
     private companion object {
         const val FRAME_BLOCK = 256 * 1024
         const val FRAME_BLOCKS = 16
-
-        // Semaphores rather than limited dispatchers, because the reads switch to the IO dispatcher inside.
-        val QUICK = Semaphore(16)
-        val WHOLE = Semaphore(4)
     }
 }
+
+/** The photo's stored preview, from the start of the file, as JPEG. Null when it has none. */
+internal suspend fun storedPreview(media: Media, connections: SmbConnections): ByteArray? {
+    val file = SmbFile.of(media.uri)
+    val type = media.name.substringAfterLast('.').lowercase()
+    return connections.withShare(file.serverId) { share ->
+        share.openForReading(file.path).use { smb ->
+            when (type) {
+                "heic", "heif" -> HeifThumbnail.extract(media.size, smb::readAt)?.let { heif ->
+                    decode(ImageDecoder.createSource(ByteBuffer.wrap(heif)), QUICK_PX * 2)?.toJpeg()
+                }
+
+                "jpg", "jpeg" -> readExifHead(read = smb::readAt)?.let(::exifPreview)
+
+                else -> null
+            }
+        }
+    }
+}
+
+// Semaphores rather than limited dispatchers, because the reads switch to the IO dispatcher inside.
+internal val previewReads = Semaphore(16)
+private val wholeReads = Semaphore(4)
 
 /** Decodes [source] no larger than [longSide] pixels, upright, in memory that can be re-encoded. */
 private fun decode(source: ImageDecoder.Source, longSide: Int) = runCatching {

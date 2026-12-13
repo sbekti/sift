@@ -2,6 +2,7 @@ package com.bekti.sift
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
@@ -19,6 +20,7 @@ import com.bekti.sift.thumb.SmbImageKeyer
 import com.bekti.sift.thumb.SmbThumbnailFetcher
 import com.bekti.sift.thumb.SmbThumbnailKeyer
 import com.bekti.sift.thumb.ThumbnailCache
+import com.bekti.sift.thumb.ThumbnailWarmer
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,9 @@ class SiftApplication :
     private val smbSourceLazy = lazy { SmbSource(smbConnections) }
     val smbSource by smbSourceLazy
     val thumbnails by lazy { ThumbnailCache(File(cacheDir, "thumbnails"), Settings().thumbnailCacheMb * MB) }
+    val warmer by lazy {
+        ThumbnailWarmer(thumbnails, smbConnections, getSystemService(ConnectivityManager::class.java))
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     // Whole photos being made into thumbnails. Emptied at start, in case the app stopped mid-read.
