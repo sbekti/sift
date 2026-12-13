@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -179,6 +180,7 @@ private fun FolderTile(folder: Folder, onClick: () -> Unit) {
 private fun Tile(media: Media, sharpen: Boolean, focus: FocusRequester?, onClick: () -> Unit) {
     // Photos would hide the usual faint focus highlight, so a focused tile gets a border.
     var focused by remember { mutableStateOf(false) }
+    val description = if (media.video) stringResource(R.string.video_named, media.name) else media.name
     Box(
         Modifier
             .aspectRatio(1f)
@@ -189,11 +191,11 @@ private fun Tile(media: Media, sharpen: Boolean, focus: FocusRequester?, onClick
     ) {
         if (media.uri.startsWith("smb://")) {
             // A video's frame is its only thumbnail.
-            NetworkThumbnail(media, sharpen && !media.video)
+            NetworkThumbnail(media, description, sharpen && !media.video)
         } else {
             AsyncImage(
                 model = DeviceThumbnail(media),
-                contentDescription = media.name,
+                contentDescription = description,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -216,7 +218,7 @@ private fun Tile(media: Media, sharpen: Boolean, focus: FocusRequester?, onClick
  * screen for a moment, so fast scrolling never reads whole photos.
  */
 @Composable
-private fun NetworkThumbnail(media: Media, sharpen: Boolean) {
+private fun NetworkThumbnail(media: Media, description: String, sharpen: Boolean) {
     var noPreview by remember(media.uri) { mutableStateOf(false) }
     var sharp by remember(media.uri) { mutableStateOf(false) }
     val wantSharp = sharpen || noPreview
@@ -228,7 +230,7 @@ private fun NetworkThumbnail(media: Media, sharpen: Boolean) {
     }
     AsyncImage(
         model = SmbThumbnail(media, sharp = false),
-        contentDescription = media.name,
+        contentDescription = description,
         contentScale = ContentScale.Crop,
         onError = { if (it.result.throwable is NoPreviewException) noPreview = true },
         modifier = Modifier.fillMaxSize()

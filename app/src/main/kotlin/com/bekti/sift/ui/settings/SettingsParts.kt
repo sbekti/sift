@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -21,8 +22,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.bekti.sift.R
 import com.bekti.sift.ui.components.TooltipIconButton
@@ -79,6 +83,8 @@ internal fun SwitchRow(title: String, summary: String?, checked: Boolean, onChan
     ListItem(
         supportingContent = summary?.let { { Text(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+        // Clear, so the row also sits on a dialog's surface.
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
     ) {
         Text(title)
@@ -93,7 +99,8 @@ internal fun LabeledSlider(state: SliderState, label: String, onDone: () -> Unit
             state = state,
             onValueChange = { state.value = it },
             onValueChangeFinished = onDone,
-            modifier = Modifier.weight(1f)
+            // Read out as the value it stands for, not as a position.
+            modifier = Modifier.weight(1f).semantics { stateDescription = label }
         )
         // A fixed width, so the slider keeps its length as the value changes.
         Text(label, maxLines = 1, modifier = Modifier.width(120.dp).padding(start = 16.dp))

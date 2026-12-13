@@ -253,17 +253,11 @@ private fun ShareFormDialog(saved: SmbServer?, onReplaced: (String) -> Unit, onD
                 },
                 modifier = Modifier.fillMaxWidth()
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.require_encryption), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.require_encryption_summary),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = requireEncryption, onCheckedChange = { requireEncryption = it })
-            }
+            SwitchRow(
+                stringResource(R.string.require_encryption),
+                stringResource(R.string.require_encryption_summary),
+                requireEncryption
+            ) { requireEncryption = it }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 OutlinedButton(
                     enabled = complete && test != TestState.Testing,
