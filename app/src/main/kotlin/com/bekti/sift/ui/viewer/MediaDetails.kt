@@ -1,9 +1,11 @@
 package com.bekti.sift.ui.viewer
 
-import android.content.ContentResolver
+import android.content.Context
 import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
+import coil3.SingletonImageLoader
 import com.bekti.sift.source.Media
+import com.bekti.sift.thumb.withDownloadedPhoto
 
 /** What the info sheet shows beyond the file itself. Fields the photo doesn't record are null. */
 data class MediaDetails(
@@ -14,11 +16,18 @@ data class MediaDetails(
     val exposure: String? = null
 )
 
-/** Reads [media]'s EXIF data. Returns empty details for videos and for photos without EXIF. */
-fun readDetails(resolver: ContentResolver, media: Media): MediaDetails {
+/**
+ * Reads [media]'s EXIF data, for a network photo from the copy the viewer downloaded. Returns empty details for
+ * videos, for photos without EXIF, and for a network photo not downloaded yet.
+ */
+fun readDetails(context: Context, media: Media): MediaDetails {
     if (media.video) return MediaDetails()
     val exif = runCatching {
-        resolver.openInputStream(media.uri.toUri())?.use { ExifInterface(it) }
+        if (media.uri.startsWith("smb://")) {
+            SingletonImageLoader.get(context).diskCache?.withDownloadedPhoto(media) { ExifInterface(it) }
+        } else {
+            context.contentResolver.openInputStream(media.uri.toUri())?.use { ExifInterface(it) }
+        }
     }.getOrNull() ?: return MediaDetails()
     val camera = listOfNotNull(exif.getAttribute(ExifInterface.TAG_MAKE), exif.getAttribute(ExifInterface.TAG_MODEL))
         .map { it.trim() }

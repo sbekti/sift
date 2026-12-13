@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 fun InfoSheet(media: Media, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val details by produceState(MediaDetails(), media) {
-        value = withContext(Dispatchers.IO) { readDetails(context.contentResolver, media) }
+        value = withContext(Dispatchers.IO) { readDetails(context, media) }
     }
     val focus = remember { FocusRequester() }
     ModalBottomSheet(onDismissRequest = onDismiss) {

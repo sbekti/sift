@@ -62,6 +62,10 @@ fun thumbnailKey(media: Media, sharp: Boolean) =
 
 private fun imageKey(media: Media) = "smb-image:$VERSION:${media.version()}"
 
+/** Runs [block] on the viewer's downloaded copy of a network photo. Null when there is none. */
+fun <T> DiskCache.withDownloadedPhoto(media: Media, block: (File) -> T): T? =
+    openSnapshot(imageKey(media))?.use { block(it.data.toFile()) }
+
 class SmbThumbnailKeyer : Keyer<SmbThumbnail> {
     override fun key(data: SmbThumbnail, options: Options) = thumbnailKey(data.media, data.sharp)
 }
