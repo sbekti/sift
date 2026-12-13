@@ -9,6 +9,7 @@ import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.share.DiskShare
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -30,8 +31,10 @@ class SmbConnections(private val vault: Vault) {
             .withSoTimeout(READ_TIMEOUT_S, TimeUnit.SECONDS)
             .build()
     )
-    private val shares = HashMap<String, DiskShare>()
-    private val lock = Mutex()
+    private val shares = ConcurrentHashMap<String, DiskShare>()
+
+    // One per server, so logging in to a slow or unreachable server holds up only the requests to it.
+    private val logins = ConcurrentHashMap<String, Mutex>()
 
     /** Runs [block] on [serverId]'s share, on the IO dispatcher. */
     suspend fun <T> withShare(serverId: String, block: suspend (DiskShare) -> T): T = withContext(Dispatchers.IO) {
@@ -43,40 +46,53 @@ class SmbConnections(private val vault: Vault) {
             // every other request using it.
             if (share.isConnected && !isSessionExpired(failure)) throw failure
             log.info("connection to $serverId lost (${failure.javaClass.simpleName}), connecting again")
-            forget(serverId)
+            // Only this share: another request may already have put a new one in its place.
+            if (shares.remove(serverId, share)) logOff(serverId, share)
             block(share(serverId))
         }
     }
 
     /** Logs in to [server] with [password] and opens its share, to check the settings before saving them. */
     suspend fun test(server: SmbServer, password: String) = withContext(Dispatchers.IO) {
-        open(server, password).close()
+        logOff(server.id, open(server, password))
     }
 
     /** Drops the open share of [serverId], after its settings changed or it was deleted. */
     suspend fun forget(serverId: String) {
-        val share = lock.withLock { shares.remove(serverId) } ?: return
+        shares.remove(serverId)?.let { logOff(serverId, it) }
+    }
+
+    // Ends the login session, which also closes its share.
+    private suspend fun logOff(serverId: String, share: DiskShare) {
         try {
-            withContext(Dispatchers.IO) { share.close() }
+            withContext(Dispatchers.IO) { share.treeConnect.session.close() }
         } catch (failure: Exception) {
             log.info("closing $serverId: ${failure.javaClass.simpleName}")
         }
     }
 
-    private suspend fun share(serverId: String): DiskShare = lock.withLock {
-        shares[serverId]?.takeIf { it.isConnected }?.let { return@withLock it }
-        val server = vault.server(serverId) ?: throw SourceException(SourceError.ShareNotFound)
-        open(server, vault.password(serverId)).also { shares[serverId] = it }
+    private suspend fun share(serverId: String): DiskShare {
+        shares[serverId]?.takeIf { it.isConnected }?.let { return it }
+        return logins.getOrPut(serverId) { Mutex() }.withLock {
+            shares[serverId]?.takeIf { it.isConnected }?.let { return@withLock it }
+            val server = vault.server(serverId) ?: throw SourceException(SourceError.ShareNotFound)
+            open(server, vault.password(serverId)).also { shares[serverId] = it }
+        }
     }
 
     private fun open(server: SmbServer, password: String): DiskShare {
         val session = client.connect(server.host, server.port).authenticate(login(server, password))
-        if (server.requireEncryption && !session.shouldEncryptData()) {
-            session.close()
-            throw SourceException(SourceError.EncryptionUnavailable)
+        try {
+            if (server.requireEncryption && !session.shouldEncryptData()) {
+                throw SourceException(SourceError.EncryptionUnavailable)
+            }
+            return session.connectShare(server.share) as? DiskShare
+                ?: throw SourceException(SourceError.ShareNotFound)
+        } catch (failure: Exception) {
+            // Nothing else uses this session yet, so it ends here rather than staying logged in.
+            runCatching { session.close() }
+            throw failure
         }
-        return session.connectShare(server.share) as? DiskShare
-            ?: throw SourceException(SourceError.ShareNotFound)
     }
 
     private companion object {
