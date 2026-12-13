@@ -1,5 +1,7 @@
 package com.bekti.sift.ui
 
+import android.os.storage.StorageManager
+import android.os.storage.StorageVolume
 import android.provider.MediaStore
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -10,6 +12,7 @@ import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +33,7 @@ import com.bekti.sift.R
 import com.bekti.sift.SiftApplication
 import com.bekti.sift.smb.SmbSource
 import com.bekti.sift.smb.folderPath
+import com.bekti.sift.source.DeviceVolume
 import com.bekti.sift.source.Location
 import com.bekti.sift.source.deviceVolumes
 import com.bekti.sift.ui.browser.BrowserScreen
@@ -67,7 +71,7 @@ fun SiftApp() {
     val servers by vault.servers.collectAsStateWithLifecycle(emptyList())
     val bookmarks by vault.bookmarks.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
-    val volumes = remember { deviceVolumes(context) }
+    val volumes = rememberDeviceVolumes()
     val sources = remember(volumes, servers) {
         volumes.map {
             SourceEntry(
@@ -248,3 +252,21 @@ fun SiftApp() {
 }
 
 private val INSTANT = EnterTransition.None togetherWith ExitTransition.None
+
+/** The device's volumes, read again whenever a card or drive is added, removed, or changes state. */
+@Composable
+private fun rememberDeviceVolumes(): List<DeviceVolume> {
+    val context = LocalContext.current
+    var volumes by remember { mutableStateOf(deviceVolumes(context)) }
+    DisposableEffect(context) {
+        val storage = context.getSystemService(StorageManager::class.java)
+        val callback = object : StorageManager.StorageVolumeCallback() {
+            override fun onStateChanged(volume: StorageVolume) {
+                volumes = deviceVolumes(context)
+            }
+        }
+        storage.registerStorageVolumeCallback(context.mainExecutor, callback)
+        onDispose { storage.unregisterStorageVolumeCallback(callback) }
+    }
+    return volumes
+}
