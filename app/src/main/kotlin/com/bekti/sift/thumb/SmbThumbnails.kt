@@ -15,7 +15,7 @@ import coil3.request.Options
 import com.bekti.sift.smb.BlockReader
 import com.bekti.sift.smb.SmbConnections
 import com.bekti.sift.smb.SmbFile
-import com.bekti.sift.smb.copyTo
+import com.bekti.sift.smb.downloadTo
 import com.bekti.sift.smb.openForReading
 import com.bekti.sift.smb.readAt
 import com.bekti.sift.smb.useThenCloseNoWait
@@ -24,10 +24,11 @@ import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import okio.Path.Companion.toOkioPath
-import okio.buffer
 
 /**
  * A grid thumbnail of a photo or video on a network share. A quick one is the small preview stored in
@@ -205,7 +206,7 @@ class SmbThumbnailFetcher(
         val download = File.createTempFile("sharp", null, downloads)
         try {
             connections.withShare(file.serverId) { share ->
-                share.openForReading(file.path).use { smb -> download.outputStream().use { smb.copyTo(it) } }
+                share.openForReading(file.path).use { smb -> smb.downloadTo(download) }
             }
             return sharp(media, download)
         } finally {
@@ -316,20 +317,22 @@ class SmbImageFetcher(
         val key = imageKey(media)
         val cache = checkNotNull(imageLoader.diskCache)
         cache.openSnapshot(key)?.let { return result(cache, key, it, DataSource.DISK) }
-        val editor = checkNotNull(cache.openEditor(key)) { "Already loading ${media.name}" }
-        try {
-            val file = SmbFile.of(media.uri)
-            connections.withShare(file.serverId) { share ->
-                share.openForReading(file.path).use { smb ->
-                    cache.fileSystem.sink(editor.data).buffer().outputStream().use { smb.copyTo(it) }
+        // A second request for a photo being downloaded waits for that download instead of failing.
+        return downloads[Math.floorMod(key.hashCode(), downloads.size)].withLock {
+            cache.openSnapshot(key)?.let { return@withLock result(cache, key, it, DataSource.DISK) }
+            val editor = checkNotNull(cache.openEditor(key)) { "Already loading ${media.name}" }
+            try {
+                val file = SmbFile.of(media.uri)
+                connections.withShare(file.serverId) { share ->
+                    share.openForReading(file.path).use { smb -> smb.downloadTo(editor.data.toFile()) }
                 }
+            } catch (failure: Throwable) {
+                editor.abort()
+                throw failure
             }
-        } catch (failure: Throwable) {
-            editor.abort()
-            throw failure
+            val snapshot = checkNotNull(editor.commitAndOpenSnapshot()) { "Cache lost ${media.name}" }
+            result(cache, key, snapshot, DataSource.NETWORK)
         }
-        val snapshot = checkNotNull(editor.commitAndOpenSnapshot()) { "Cache lost ${media.name}" }
-        return result(cache, key, snapshot, DataSource.NETWORK)
     }
 
     private fun result(cache: DiskCache, key: String, snapshot: DiskCache.Snapshot, from: DataSource) =
@@ -338,5 +341,10 @@ class SmbImageFetcher(
     class Factory(private val connections: SmbConnections) : Fetcher.Factory<SmbImage> {
         override fun create(data: SmbImage, options: Options, imageLoader: ImageLoader) =
             SmbImageFetcher(data, imageLoader, connections)
+    }
+
+    private companion object {
+        // One download at a time per photo, by its key's stripe; other photos rarely share one.
+        val downloads = Array(64) { Mutex() }
     }
 }
