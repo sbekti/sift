@@ -57,24 +57,23 @@ fun File.readAt(offset: Long, length: Int): ByteArray {
 }
 
 /**
- * Copies the whole file into [target], reading up to [READS_IN_FLIGHT] chunks at once, which reads a photo about
- * 1.6 times as fast as one chunk at a time. Cancelling stops it between chunks, because a blocking smbj read
- * can't be interrupted.
+ * Copies the whole file into [target], reading several chunks at once, which reads a photo about 1.6 times as
+ * fast as one chunk at a time. Cancelling stops it between chunks, because a blocking smbj read can't be
+ * interrupted.
  */
 suspend fun File.downloadTo(target: java.io.File) {
     val length = fileInformation.standardInformation.endOfFile
     RandomAccessFile(target, "rw").use { out ->
         out.setLength(length)
         coroutineScope {
-            val slots = Semaphore(READS_IN_FLIGHT)
             for (offset in 0 until length step CHUNK.toLong()) {
-                slots.acquire()
+                chunkReads.acquire()
                 launch(Dispatchers.IO) {
                     try {
                         val chunk = ByteBuffer.wrap(readAt(offset, CHUNK))
                         while (chunk.hasRemaining()) out.channel.write(chunk, offset + chunk.position())
                     } finally {
-                        slots.release()
+                        chunkReads.release()
                     }
                 }
             }
@@ -83,4 +82,7 @@ suspend fun File.downloadTo(target: java.io.File) {
 }
 
 private const val CHUNK = 1 shl 20
-private const val READS_IN_FLIGHT = 4
+
+// Chunk reads in flight across all downloads. Each holds its chunk a few times over while smbj decrypts it,
+// so this bounds the memory that downloads take together, whatever the number of downloads.
+private val chunkReads = Semaphore(8)
