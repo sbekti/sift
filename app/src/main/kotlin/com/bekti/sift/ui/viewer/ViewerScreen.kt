@@ -282,14 +282,14 @@ private fun Viewer(
 
     // The listing grows during a scan of subfolders, so the slideshow reads the latest.
     val latest by rememberUpdatedState(media)
+    KeepScreenOn(slideshow || player.isPlaying())
     if (slideshow) {
-        KeepScreenOn()
         // Starts over whenever the page changes, also by hand, so each photo gets its full time.
         LaunchedEffect(pager.settledPage) {
             delay(slideSeconds * 1000L)
             val next = nextSlide(latest, pager.settledPage, shuffle)
             when {
-                next == null -> slideshow = false
+                next == null -> toggleSlideshow()
                 next == pager.settledPage + 1 -> pager.animateScrollToPage(next)
                 else -> pager.scrollToPage(next)
             }
@@ -387,7 +387,7 @@ private fun Viewer(
                 actions = {
                     TooltipIconButton(
                         R.drawable.ic_slideshow,
-                        stringResource(R.string.start_slideshow),
+                        stringResource(if (slideshow) R.string.stop_slideshow else R.string.start_slideshow),
                         ::toggleSlideshow
                     )
                     TooltipIconButton(R.drawable.ic_info, stringResource(R.string.info), { info = true })
@@ -604,11 +604,12 @@ private const val PROGRESS_AFTER_MS = 500L
 // 2560 x 1600 screen at about 53%, so it zooms to about 7.5 times its fitted size.
 private const val MAX_ZOOM = 4f
 
+/** Keeps the screen on while [on]: during a slideshow or while a video plays. The viewer is its only owner. */
 @Composable
-private fun KeepScreenOn() {
+private fun KeepScreenOn(on: Boolean) {
     val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
+    DisposableEffect(view, on) {
+        view.keepScreenOn = on
         onDispose { view.keepScreenOn = false }
     }
 }

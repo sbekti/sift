@@ -98,6 +98,7 @@
     <string name="slideshow">Slideshow</string>
     <string name="slideshow_summary">Time per photo, shuffle</string>
     <string name="start_slideshow">Start slideshow</string>
+    <string name="stop_slideshow">Stop slideshow</string>
     <string name="slide_time">Time per photo</string>
     <string name="slide_time_summary">Videos are skipped. The slideshow stops when you tap the screen.</string>
     <string name="shuffle">Shuffle</string>

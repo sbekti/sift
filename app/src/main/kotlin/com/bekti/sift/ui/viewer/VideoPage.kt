@@ -11,7 +11,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -19,7 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -51,8 +53,8 @@ import me.saket.telephoto.zoomable.ZoomableState
 import me.saket.telephoto.zoomable.zoomable
 
 /**
- * A player for [media], playing at once when [autoplay]. It pauses when the app leaves the screen,
- * keeps the screen on while playing, and is released when it leaves the composition.
+ * A player for [media], playing at once when [autoplay]. It pauses when the app leaves the screen and is
+ * released when it leaves the composition.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -78,21 +80,28 @@ fun rememberVideoPlayer(media: Media, autoplay: Boolean): Player {
                 prepare()
             }
     }
-    val view = LocalView.current
     DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                view.keepScreenOn = isPlaying
-            }
-        }
-        player.addListener(listener)
-        onDispose {
-            view.keepScreenOn = false
-            player.release()
-        }
+        onDispose { player.release() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
     return player
+}
+
+/** Whether this player is playing, as state that changes with it. False without a player. */
+@Composable
+fun Player?.isPlaying(): Boolean {
+    val player = this ?: return false
+    var playing by remember(player) { mutableStateOf(player.isPlaying) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    return playing
 }
 
 /** Plays or pauses, and plays again from the start after the end. */
