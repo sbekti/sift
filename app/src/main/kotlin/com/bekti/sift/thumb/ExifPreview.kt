@@ -20,8 +20,9 @@ fun exifPreview(head: ByteArray): ByteArray? {
         return null
     }
     val preview = exif.thumbnailBytes?.takeIf { exif.isThumbnailCompressed } ?: return null
-    if (exif.rotationDegrees == 0 && !exif.isFlipped) return preview
+    // A preview that doesn't decode counts as none, so the photo gets a sharp thumbnail instead of a blank tile.
     val bitmap = BitmapFactory.decodeByteArray(preview, 0, preview.size) ?: return null
+    if (exif.rotationDegrees == 0 && !exif.isFlipped) return preview
     val matrix = Matrix().apply {
         if (exif.isFlipped) postScale(-1f, 1f)
         postRotate(exif.rotationDegrees.toFloat())

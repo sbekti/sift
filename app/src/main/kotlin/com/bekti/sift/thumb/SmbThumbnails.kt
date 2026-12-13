@@ -18,6 +18,7 @@ import com.bekti.sift.smb.SmbFile
 import com.bekti.sift.smb.copyTo
 import com.bekti.sift.smb.openForReading
 import com.bekti.sift.smb.readAt
+import com.bekti.sift.smb.useThenCloseNoWait
 import com.bekti.sift.source.Media
 import java.io.File
 import java.nio.ByteBuffer
@@ -257,20 +258,23 @@ class SmbThumbnailFetcher(
     }
 }
 
+private val Media.type get() = name.substringAfterLast('.').lowercase()
+
+/** Whether this is a JPEG or HEIF photo, the kinds that store a preview. */
+internal fun Media.mayHaveStoredPreview() = !video && type in setOf("jpg", "jpeg", "heic", "heif")
+
 /** The photo's stored preview, from the start of the file, as JPEG. Null when it has none. */
 internal suspend fun storedPreview(media: Media, connections: SmbConnections): ByteArray? {
+    if (!media.mayHaveStoredPreview()) return null
     val file = SmbFile.of(media.uri)
-    val type = media.name.substringAfterLast('.').lowercase()
     return connections.withShare(file.serverId) { share ->
-        share.openForReading(file.path).use { smb ->
-            when (type) {
+        share.openForReading(file.path).useThenCloseNoWait { smb ->
+            when (media.type) {
                 "heic", "heif" -> HeifThumbnail.extract(media.size, smb::readAt)?.let { heif ->
                     decode(ImageDecoder.createSource(ByteBuffer.wrap(heif)), QUICK_PX * 2)?.toJpeg()
                 }
 
-                "jpg", "jpeg" -> readExifHead(read = smb::readAt)?.let(::exifPreview)
-
-                else -> null
+                else -> readExifHead(read = smb::readAt)?.let(::exifPreview)
             }
         }
     }

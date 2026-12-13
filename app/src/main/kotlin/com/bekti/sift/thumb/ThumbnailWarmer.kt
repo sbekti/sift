@@ -33,7 +33,7 @@ class ThumbnailWarmer(
                 val slots = Semaphore(IN_FLIGHT)
                 for (item in media) {
                     if (budget.get() <= 0) break
-                    if (item.video || item.name.substringAfterLast('.').lowercase() !in PREVIEW_TYPES) continue
+                    if (!item.mayHaveStoredPreview()) continue
                     val key = thumbnailKey(item, sharp = false)
                     if (cache.contains(key) || cache.contains(thumbnailKey(item, sharp = true))) continue
                     slots.acquire()
@@ -57,7 +57,6 @@ class ThumbnailWarmer(
 
     private companion object {
         const val IN_FLIGHT = 4
-        val PREVIEW_TYPES = setOf("jpg", "jpeg", "heic", "heif")
     }
 }
 

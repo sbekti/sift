@@ -31,6 +31,16 @@ fun DiskShare.openForReading(path: String): File = openFile(
     null
 )
 
+/**
+ * Runs [block] on this file, then closes it without waiting for the server's reply, which saves a round trip.
+ * Only for files opened for reading, where the close has nothing to confirm.
+ */
+inline fun <T> File.useThenCloseNoWait(block: (File) -> T): T = try {
+    block(this)
+} finally {
+    closeNoWait()
+}
+
 /** Reads up to [length] bytes from [offset]. Fewer at the end of the file. */
 fun File.readAt(offset: Long, length: Int): ByteArray {
     val buffer = ByteArray(length)
