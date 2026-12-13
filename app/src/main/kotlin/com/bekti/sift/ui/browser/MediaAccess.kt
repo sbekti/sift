@@ -73,9 +73,7 @@ fun rememberMediaAccess(): MediaAccessState {
     }
     return MediaAccessState(access, deniedForGood) {
         if (deniedForGood) {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
-            )
+            openAppSettings(context)
         } else {
             launcher.launch(mediaPermissions)
         }

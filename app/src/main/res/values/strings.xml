@@ -75,6 +75,7 @@
     <string name="error_folder">Can\'t find this folder. Check its path.</string>
     <string name="error_access">This user may not open this folder.</string>
     <string name="error_encryption">The server can\'t encrypt the connection. Turn off Require encryption for it in Settings, Network shares, only if you trust the network.</string>
+    <string name="error_local_network">Sift needs Local network access to reach servers on this network. Allow it in Sift\'s settings, then try again.</string>
     <string name="error_unreachable">Can\'t reach the server. Check that you\'re on the same network or connected to the VPN.</string>
     <string name="error_unknown">Something went wrong while talking to the server.</string>
     <string name="viewer_position">%1$d of %2$d</string>

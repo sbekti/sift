@@ -26,6 +26,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PermanentDrawerSheet
 import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -344,12 +345,22 @@ private fun FolderBody(
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val context = LocalContext.current
+            // A refused local network permission looks like an unreachable server, so say which it is.
+            val needsAccess = state.error == SourceError.Unreachable && lacksLocalNetworkAccess(context)
             Text(
-                stringResource(state.error.message),
+                stringResource(if (needsAccess) R.string.error_local_network else state.error.message),
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center
             )
-            Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (needsAccess) {
+                    OutlinedButton(onClick = { openAppSettings(context) }) {
+                        Text(stringResource(R.string.open_settings))
+                    }
+                }
+                Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
+            }
         }
 
         is FolderState.Loaded -> if (state.listing.isEmpty && state.listing.complete) {
