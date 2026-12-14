@@ -90,6 +90,7 @@ import com.bekti.sift.ui.browser.FolderViewModel
 import com.bekti.sift.ui.browser.message
 import com.bekti.sift.ui.components.TooltipIconButton
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sign
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -236,7 +237,7 @@ private fun Viewer(
     val zooms = remember { mutableStateMapOf<String, ZoomableState>() }
     // Zoomed in, a swipe pans the photo; past its edge, swipePastEdge moves the pager.
     val zoomed by remember(media) {
-        derivedStateOf { (zooms[media.getOrNull(pager.currentPage)?.uri]?.zoomFraction ?: 0f) > 0f }
+        derivedStateOf { zooms[media.getOrNull(pager.currentPage)?.uri]?.atFit == false }
     }
     val dragDown = remember { DragDown() }
     val touch = remember { TouchDistance() }
@@ -361,11 +362,12 @@ private fun Viewer(
                             .verticalDrags(
                                 dragDown,
                                 page,
-                                canStart = { (zoom.zoomFraction ?: 0f) == 0f },
+                                canStart = { zoom.atFit },
                                 onClose,
                                 onInfo = { info = true }
                             )
                             .swipePastEdge(zoom, pager)
+                            .pullPastTop(zoom, dragDown, page, onClose)
                             .graphicsLayer {
                                 if (dragDown.page == page) {
                                     translationX = dragDown.offset.x
@@ -536,7 +538,7 @@ private fun Modifier.trackTouchDistance(state: TouchDistance) = pointerInput(sta
 /**
  * Moves a zoomed photo's pager once the photo is panned to its edge and the finger keeps going, in the same
  * swipe or a new one. The page follows at [EDGE_FRICTION] of the finger's speed. Letting go after the finger
- * went [PAGE_DISTANCE] past the edge shows the photo beside; otherwise the page springs back. From the edge on,
+ * went [EDGE_DISTANCE] past the edge shows the photo beside; otherwise the page springs back. From the edge on,
  * the swipe takes every touch before the photo sees it, so the photo stops panning.
  */
 private fun Modifier.swipePastEdge(zoom: ZoomableState, pager: PagerState) = pointerInput(zoom, pager) {
@@ -555,7 +557,7 @@ private fun Modifier.swipePastEdge(zoom: ZoomableState, pager: PagerState) = poi
                     // A tap, a pinch, or a mostly vertical pan is the photo's.
                     val sideways = abs(travel.x) > viewConfiguration.touchSlop && abs(travel.x) > abs(travel.y)
                     val single = event.changes.count { it.pressed } == 1
-                    if (!sideways || !single || (zoom.zoomFraction ?: 0f) == 0f || !zoom.isAtEdge(dx)) continue
+                    if (!sideways || !single || zoom.atFit || !zoom.isAtEdge(dx)) continue
                     taken = true
                 }
                 event.changes.forEach { it.consume() }
@@ -565,12 +567,65 @@ private fun Modifier.swipePastEdge(zoom: ZoomableState, pager: PagerState) = poi
                 past = next
             } while (finger.pressed)
             if (taken) {
-                val target = if (abs(past) >= PAGE_DISTANCE.toPx()) page - sign(past).toInt() else page
+                val target = if (abs(past) >= EDGE_DISTANCE.toPx()) page - sign(past).toInt() else page
                 launch { pager.animateScrollToPage(target) }
             }
         }
     }
 }
+
+/**
+ * Zoomed in, a swipe down pans the photo. Once its top edge shows and the finger keeps going, in the same swipe or a
+ * new one, the photo follows at [EDGE_FRICTION] of the finger, as when dragging it down to close. Letting go
+ * [EDGE_DISTANCE] past the edge closes the viewer; less springs back.
+ */
+private fun Modifier.pullPastTop(zoom: ZoomableState, state: DragDown, page: Int, onClose: () -> Unit) =
+    pointerInput(zoom, state, page) {
+        coroutineScope {
+            var settle: Job? = null
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                var taken = false
+                var past = 0f
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val dy = finger.position.y - finger.previousPosition.y
+                    if (!taken) {
+                        val travel = finger.position - down.position
+                        // A tap, a pinch, or a mostly sideways or upward pan is the photo's.
+                        val downward = travel.y > viewConfiguration.touchSlop && travel.y > abs(travel.x)
+                        val single = event.changes.count { it.pressed } == 1
+                        if (!downward || !single || dy <= 0f || zoom.atFit || !zoom.isAtTop()) continue
+                        taken = true
+                        settle?.cancel()
+                        state.page = page
+                        state.height = size.height.toFloat()
+                    }
+                    event.changes.forEach { it.consume() }
+                    // Only past the top edge: moving back up stops at it.
+                    past = max(0f, past + dy)
+                    state.offset = Offset(0f, past * EDGE_FRICTION)
+                } while (finger.pressed)
+                if (!taken) return@awaitEachGesture
+                if (past >= EDGE_DISTANCE.toPx()) {
+                    onClose()
+                } else {
+                    settle = launch {
+                        animate(Offset.VectorConverter, state.offset, Offset.Zero) { value, _ -> state.offset = value }
+                    }
+                }
+            }
+        }
+    }
+
+/** Whether the photo is at its fitted size, or so close to it that a double tap back to fit counts. */
+private val ZoomableState.atFit get() = (zoomFraction ?: 0f) < FIT_TOLERANCE
+
+/** Whether the top edge of the photo shows, so it can't pan down any further. */
+@OptIn(ExperimentalTelephotoApi::class)
+private fun ZoomableState.isAtTop(): Boolean =
+    with(coordinateSystem) { contentBounds(clipToViewport = false).rectIn(CoordinateSpace.Viewport) }.top >= -1f
 
 /** Whether a move of [dx] would push the photo past its left or right edge, so it cannot pan that way. */
 @OptIn(ExperimentalTelephotoApi::class)
@@ -583,8 +638,9 @@ private fun ZoomableState.isAtEdge(dx: Float): Boolean {
     }
 }
 
+// Past a zoomed photo's edge, the page follows at this share of the finger, and pages or closes this far past it.
 private const val EDGE_FRICTION = 0.5f
-private val PAGE_DISTANCE = 150.dp
+private val EDGE_DISTANCE = 150.dp
 
 private const val MAX_SHRINK = 0.2f
 
@@ -604,6 +660,9 @@ private fun pagingViewConfiguration(): ViewConfiguration {
 }
 
 private const val ZOOM_STEP = 1.5f
+
+// A hundredth of the way from fit to the largest zoom; an animated zoom back to fit can stop that close.
+private const val FIT_TOLERANCE = 0.01f
 
 private const val PROGRESS_AFTER_MS = 500L
 
