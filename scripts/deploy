@@ -8,6 +8,9 @@ adb="${ADB:-adb}"
 app=com.bekti.sift
 scripts/build-apk release
 "$adb" install -r app/build/outputs/apk/release/app-release.apk
+# A newly installed app runs mostly uncompiled until Android compiles it while the device is idle, so its first
+# scrolls stutter. Compiling all of it now makes it smooth from the first start.
+"$adb" shell cmd package compile -m speed -f "$app" >/dev/null
 "$adb" shell am start -W -n "$app/.MainActivity" >/dev/null
 version=$("$adb" shell dumpsys package "$app" | sed -n 's/.*versionName=//p' | head -1)
 echo "Sift $version is on $("$adb" shell getprop ro.product.model)"
