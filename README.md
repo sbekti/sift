@@ -7,6 +7,19 @@ a grid of thumbnails almost at once, and opens photos full screen.
 Download the APK from [Releases](https://github.com/sbekti/sift/releases), or
 build it from source (see [Build](#build)).
 
+Releases are signed with the Sift key. Before installing one, check that its
+signing certificate has this SHA-256 fingerprint, and do not install it if the
+fingerprint differs:
+
+```sh
+apksigner verify --print-certs sift-1.0.0.apk
+```
+
+SHA-256: `ae:43:8b:58:a2:c3:30:63:60:38:6d:99:ed:80:a3:5b:df:b6:f0:48:24:8d:40:2e:73:52:2b:de:0e:29:e0:f7`
+
+To check that an APK was built from this repository by its release workflow,
+run `gh attestation verify sift-1.0.0.apk -R sbekti/sift`.
+
 ## What it does
 
 - Browses the device's storage and SMB network shares, including shares that
@@ -95,8 +108,11 @@ Sift. Keep the key: Android only installs an update signed with the same key.
 CI builds the release APK with a throwaway key on every push to `main` and
 every pull request, and keeps it as a build artifact. Pushing a tag such as
 `v1.0.0` that matches `versionName` publishes a release signed with the Sift
-key, which CI reads from the `SIGNING_KEY` (the base64 `signing.p12`) and
-`SIGNING_PASSWORD` repository secrets.
+key. CI reads the key from the `SIGNING_KEY` (the base64 `signing.p12`) and
+`SIGNING_PASSWORD` secrets of the `release` environment, which only `v*` tags
+can use. It checks the APK's certificate against the fingerprint above and
+attests where the APK was built. Releases are immutable: raise `versionName`
+and `versionCode` to fix one.
 
 ## Tests
 
