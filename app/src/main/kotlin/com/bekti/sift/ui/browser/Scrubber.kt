@@ -63,7 +63,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
- * A handle on the right edge for moving through the grid fast, after Immich's timeline scrubber. It slides in while
+ * A handle on the right edge for moving through the grid fast. It slides in while
  * the grid scrolls; dragging it moves through [media] in step with the finger, with a label of what is there in the
  * current sort, [by], and a tick each time the label changes. In a date sort, the years show along the track while
  * dragging. [firstMediaItem] is the grid index of the first of [media].
@@ -242,7 +242,7 @@ private fun YearMarkers(media: List<Media>, dateOf: (Media) -> Long, layout: Med
     }
 }
 
-/** The primary color, half darkened in the dark theme as Immich does. */
+/** The primary color, half darkened in the dark theme. */
 @Composable
 private fun scrubberColor(): Color {
     val primary = MaterialTheme.colorScheme.primary
@@ -306,7 +306,7 @@ internal data class MediaRows(
         return row to (y - row * rowPx).roundToInt()
     }
 
-    /** Where photo [index] sits on the track, by its row among all of them, as Immich places its months. */
+    /** Where photo [index] sits on the track, by its row among all of them. */
     fun position(index: Int): Float = (index / columns).toFloat() / rows
 }
 
@@ -329,7 +329,6 @@ private fun LazyGridLayoutInfo.mediaRows(count: Int, firstMediaItem: Int): Media
     return rows.takeIf { it.scrollPx > 0f }
 }
 
-/** Material's emphasized easing, which Flutter's fastEaseInToSlowEaseOut that Immich uses closely follows. */
 private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private const val FADE_MS = 300
 private const val SLIDE_FRACTION = 0.3f
