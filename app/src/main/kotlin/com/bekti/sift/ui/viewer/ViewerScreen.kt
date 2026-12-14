@@ -80,6 +80,7 @@ import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.bekti.sift.R
 import com.bekti.sift.SiftApplication
+import com.bekti.sift.smb.SmbSource
 import com.bekti.sift.source.Location
 import com.bekti.sift.source.Media
 import com.bekti.sift.thumb.DeviceThumbnail
@@ -126,7 +127,17 @@ fun ViewerScreen(
     val app = LocalContext.current.applicationContext as SiftApplication
     // The grid just listed these folders, so the viewer reuses those listings instead of reading them again.
     val viewModel =
-        viewModel { FolderViewModel(app.source(location), location, subfolders, app.vault.sort, cached = true) }
+        viewModel {
+            val network = location.source.startsWith(SmbSource.PREFIX)
+            FolderViewModel(
+                app.source(location),
+                location,
+                subfolders,
+                app.vault.sort,
+                cached = true,
+                dates = app.takenDates.takeIf { network }
+            )
+        }
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Kept across rotation, so the viewer stays on the photo it shows rather than the one it opened with.
     var current by rememberSaveable { mutableStateOf(startUri) }
@@ -140,7 +151,8 @@ fun ViewerScreen(
                 return@Box
             }
 
-            is FolderState.Loaded -> shown.listing
+            // While dates taken are read, the order isn't final, and a later sort would move the photo shown.
+            is FolderState.Loaded -> shown.listing.takeIf { shown.dating == null }
         }
         val media = listing?.media.orEmpty()
         val start = media.indexOfFirst { it.uri == current }

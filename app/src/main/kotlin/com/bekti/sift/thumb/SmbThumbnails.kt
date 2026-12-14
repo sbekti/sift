@@ -56,7 +56,8 @@ const val QUICK_PX = 256
 /** Bumped when the way thumbnails are made changes, so old ones are made again. */
 private const val VERSION = 1
 
-private fun Media.version() = "$uri:$size:$modified"
+/** The file and its version: a changed file has another. */
+internal fun Media.version() = "$uri:$size:$modified"
 
 fun thumbnailKey(media: Media, sharp: Boolean) =
     "smb-thumbnail:$VERSION:${if (sharp) "sharp" else "quick"}:${media.version()}"

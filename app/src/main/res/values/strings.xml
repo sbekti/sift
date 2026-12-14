@@ -107,6 +107,7 @@
     <string name="slide_time_summary">Videos are skipped. The slideshow stops when you tap the screen.</string>
     <string name="shuffle">Shuffle</string>
     <string name="shuffle_summary">Show photos in random order</string>
+    <string name="reading_dates">Reading dates taken… %1$s of %2$s</string>
     <plurals name="unreadable_folders">
         <item quantity="one">%1$s subfolder couldn\'t be read</item>
         <item quantity="other">%1$s subfolders couldn\'t be read</item>

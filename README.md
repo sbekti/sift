@@ -19,7 +19,8 @@ from source (see [Build](#build)).
   anything to the server and never changes, moves, or deletes files.
 - Shows the photos of a folder and all folders under it with Include
   subfolders in the menu.
-- Sorts by name, date modified, size, or type, either way.
+- Sorts by name, date taken, date modified, size, or type, either way. Dates
+  taken of network photos are read once and kept on the device.
 - Keeps bookmarked folders in the sidebar.
 - Opens photos full screen with pinch and double-tap zoom, plays videos, and
   runs a slideshow.

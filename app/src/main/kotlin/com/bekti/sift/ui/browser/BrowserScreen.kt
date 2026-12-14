@@ -324,7 +324,9 @@ private fun NetworkFolder(
 ) {
     val app = LocalContext.current.applicationContext as SiftApplication
     val viewModel =
-        viewModel(key = "$subfolders") { FolderViewModel(app.smbSource, location, subfolders, app.vault.sort) }
+        viewModel(key = "$subfolders") {
+            FolderViewModel(app.smbSource, location, subfolders, app.vault.sort, dates = app.takenDates)
+        }
     RequestLocalNetworkAccess(onResult = viewModel::retry)
     val state by viewModel.state.collectAsStateWithLifecycle()
     FolderBody(state, padding, viewModel::retry, grid)
@@ -380,6 +382,7 @@ private fun FolderBody(
                 key(state.order) { grid(state.listing, padding) }
                 ScanBadge(
                     state.listing,
+                    state.dating,
                     Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + 16.dp)
                 )
             }
@@ -388,13 +391,16 @@ private fun FolderBody(
 }
 
 /**
- * Shown over the grid of a subfolder scan: while it goes on, how many photos and videos were found so far, and
- * after it, how many subfolders couldn't be read, if any.
+ * Shown over the grid while dates taken are read before sorting by them, and over the grid of a subfolder scan:
+ * while it goes on, how many photos and videos were found so far, and after it, how many subfolders couldn't
+ * be read, if any.
  */
 @Composable
-private fun ScanBadge(listing: Listing, modifier: Modifier) {
+private fun ScanBadge(listing: Listing, dating: Progress?, modifier: Modifier) {
     val count = NumberFormat.getIntegerInstance()
     val text = when {
+        dating != null -> stringResource(R.string.reading_dates, count.format(dating.done), count.format(dating.total))
+
         !listing.complete -> pluralStringResource(
             R.plurals.scanning,
             listing.media.size,
@@ -420,7 +426,7 @@ private fun ScanBadge(listing: Listing, modifier: Modifier) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            if (!listing.complete) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (!listing.complete || dating != null) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }

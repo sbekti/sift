@@ -5,10 +5,9 @@ import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
 import coil3.SingletonImageLoader
 import com.bekti.sift.source.Media
+import com.bekti.sift.thumb.exifDateTime
 import com.bekti.sift.thumb.withDownloadedPhoto
 import java.text.NumberFormat
-import java.time.DateTimeException
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.abs
@@ -67,10 +66,5 @@ internal fun shutter(seconds: Double): String {
 }
 
 /** When a photo was taken, from EXIF's "2024:05:01 12:34:56", in the device's own format. As written if odd. */
-internal fun taken(exif: String): String = try {
-    LocalDateTime.parse(exif.trim(), EXIF_DATE).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM))
-} catch (_: DateTimeException) {
-    exif
-}
-
-private val EXIF_DATE = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
+internal fun taken(exif: String): String =
+    exifDateTime(exif)?.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)) ?: exif

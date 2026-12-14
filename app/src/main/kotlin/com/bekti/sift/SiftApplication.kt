@@ -19,6 +19,7 @@ import com.bekti.sift.thumb.SmbImageFetcher
 import com.bekti.sift.thumb.SmbImageKeyer
 import com.bekti.sift.thumb.SmbThumbnailFetcher
 import com.bekti.sift.thumb.SmbThumbnailKeyer
+import com.bekti.sift.thumb.TakenDates
 import com.bekti.sift.thumb.ThumbnailCache
 import com.bekti.sift.thumb.ThumbnailWarmer
 import java.io.File
@@ -41,6 +42,7 @@ class SiftApplication :
     private val smbSourceLazy = lazy { SmbSource(smbConnections) }
     val smbSource by smbSourceLazy
     val thumbnails by lazy { ThumbnailCache(File(cacheDir, "thumbnails"), Settings().thumbnailCacheMb * MB) }
+    val takenDates by lazy { TakenDates(this, File(cacheDir, "taken.db"), smbConnections) }
     val warmer by lazy {
         ThumbnailWarmer(thumbnails, smbConnections, getSystemService(ConnectivityManager::class.java))
     }
@@ -71,6 +73,7 @@ class SiftApplication :
     /** Empties every cache: thumbnails, full photos, images in memory, and folder listings. */
     suspend fun clearCaches() = withContext(Dispatchers.IO) {
         thumbnails.clear()
+        takenDates.clear()
         val loader = SingletonImageLoader.get(this@SiftApplication)
         loader.diskCache?.clear()
         loader.memoryCache?.clear()

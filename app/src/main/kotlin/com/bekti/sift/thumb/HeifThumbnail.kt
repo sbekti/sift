@@ -31,7 +31,22 @@ object HeifThumbnail {
         null
     }
 
-    private fun thumbnail(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? {
+    /**
+     * The file's EXIF data, from its Exif item, starting at its TIFF header. Null when it has none or a layout
+     * this doesn't handle. Reads like [extract].
+     */
+    fun exif(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? = try {
+        exifData(fileSize, read)
+    } catch (_: IndexOutOfBoundsException) {
+        null
+    } catch (_: NegativeArraySizeException) {
+        null
+    }
+
+    private class Metadata(val head: ByteArray, val ftyp: Box, val parts: Map<String, Box>)
+
+    // The ftyp box and the parts of the meta box, from the start of the file.
+    private fun metadata(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): Metadata? {
         var head = read(0, minOf(fileSize, HEAD.toLong()).toInt())
         val top = boxes(head, 0, head.size)
         val ftyp = top.firstOrNull { it.type == "ftyp" } ?: return null
@@ -41,7 +56,37 @@ object HeifThumbnail {
             head = read(0, meta.end)
             meta = boxes(head, 0, head.size).firstOrNull { it.type == "meta" } ?: return null
         }
-        val parts = boxes(head, meta.bodyStart + 4, meta.end).associateBy { it.type }
+        return Metadata(head, ftyp, boxes(head, meta.bodyStart + 4, meta.end).associateBy { it.type })
+    }
+
+    // An item's bytes: from the head when the first read already holds them, otherwise read.
+    private fun gather(
+        head: ByteArray,
+        extents: List<Pair<Long, Long>>,
+        fileSize: Long,
+        read: (offset: Long, length: Int) -> ByteArray
+    ): ByteArray? {
+        if (extents.sumOf { it.second } > MAX_THUMBNAIL) return null
+        val data = ByteArrayOutputStream()
+        for ((offset, length) in extents) {
+            if (length > Int.MAX_VALUE || offset + length > fileSize) return null
+            val end = offset + length
+            val bytes = if (end <=
+                head.size
+            ) {
+                head.copyOfRange(offset.toInt(), end.toInt())
+            } else {
+                read(offset, length.toInt())
+            }
+            data.write(bytes)
+        }
+        return data.toByteArray()
+    }
+
+    private fun thumbnail(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? {
+        val metadata = metadata(fileSize, read) ?: return null
+        val head = metadata.head
+        val parts = metadata.parts
         val hdlr = parts["hdlr"] ?: return null
         val pitm = parts["pitm"] ?: return null
         val primary = if (head.u8(pitm.bodyStart) == 0) head.u16(pitm.bodyStart + 4) else head.u32(pitm.bodyStart + 4)
@@ -50,24 +95,33 @@ object HeifThumbnail {
         val infe = infeOf(head, parts["iinf"] ?: return null, thumb) ?: return null
         val extents = extentsOf(head, parts["iloc"] ?: return null, thumb) ?: return null
         val properties = propertiesOf(head, parts["iprp"] ?: return null, thumb)
+        val data = gather(head, extents, fileSize, read) ?: return null
+        return assemble(head, metadata.ftyp, hdlr, infe, properties, thumb.toInt(), data)
+    }
 
-        if (extents.sumOf { it.second } > MAX_THUMBNAIL) return null
-        val data = ByteArrayOutputStream()
-        for ((offset, length) in extents) {
-            if (length > Int.MAX_VALUE || offset + length > fileSize) return null
-            // Usually already read with the metadata.
-            val end = offset + length
-            data.write(
-                if (end <=
-                    head.size
-                ) {
-                    head.copyOfRange(offset.toInt(), end.toInt())
-                } else {
-                    read(offset, length.toInt())
-                }
-            )
+    private fun exifData(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? {
+        val metadata = metadata(fileSize, read) ?: return null
+        val head = metadata.head
+        val id = exifItemOf(head, metadata.parts["iinf"] ?: return null) ?: return null
+        val extents = extentsOf(head, metadata.parts["iloc"] ?: return null, id) ?: return null
+        val data = gather(head, extents, fileSize, read) ?: return null
+        // The item starts with where its TIFF header begins, after these four bytes.
+        val start = 4 + data.u32(0)
+        return if (start < data.size) data.copyOfRange(start.toInt(), data.size) else null
+    }
+
+    // The id of the item of type Exif.
+    private fun exifItemOf(b: ByteArray, iinf: Box): Long? {
+        val first = iinf.bodyStart + 4 + if (b.u8(iinf.bodyStart) == 0) 2 else 4
+        for (infe in boxes(b, first, iinf.end)) {
+            val version = b.u8(infe.bodyStart)
+            if (infe.type != "infe" || version < 2) continue
+            val idSize = if (version < 3) 2 else 4
+            val id = if (version < 3) b.u16(infe.bodyStart + 4) else b.u32(infe.bodyStart + 4)
+            // After the id comes a protection index of two bytes, then the item type.
+            if (String(b, infe.bodyStart + 4 + idSize + 2, 4, Charsets.ISO_8859_1) == "Exif") return id
         }
-        return assemble(head, ftyp, hdlr, infe, properties, thumb.toInt(), data.toByteArray())
+        return null
     }
 
     /** A HEIF file holding only the thumbnail item, its properties, and its data. */
