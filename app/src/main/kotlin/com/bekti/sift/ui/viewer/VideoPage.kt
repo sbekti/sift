@@ -30,6 +30,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
@@ -40,6 +41,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.material3.PlayerDefaults
+import androidx.media3.ui.compose.material3.indicator.ProgressSlider
 import androidx.media3.ui.compose.state.rememberPresentationState
 import coil3.compose.AsyncImage
 import com.bekti.sift.R
@@ -180,9 +182,29 @@ fun VideoPage(media: Media, zoom: ZoomableState, player: Player?, controls: Bool
                 backSecondary = {},
                 forwardSecondary = {}
             )
-            Box(Modifier.align(Alignment.BottomCenter)) { PlayerDefaults.BottomControls(player, controls) }
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                PlayerDefaults.BottomControls(player, controls, progressSlider = { LiveSeekSlider(it) })
+            }
         }
     }
+}
+
+/** media3's seek bar, with the video following the thumb while it is dragged rather than only on release. */
+@OptIn(UnstableApi::class, ExperimentalApi::class)
+@Composable
+private fun LiveSeekSlider(player: Player?) {
+    val exo = player as? ExoPlayer
+    ProgressSlider(
+        player,
+        onValueChange = { fraction ->
+            if (exo != null && exo.duration > 0) {
+                // Made for many quick seeks; playback waits until the drag ends.
+                exo.setScrubbingModeEnabled(true)
+                exo.seekTo((fraction * exo.duration).toLong())
+            }
+        },
+        onValueChangeFinished = { exo?.setScrubbingModeEnabled(false) }
+    )
 }
 
 /**
