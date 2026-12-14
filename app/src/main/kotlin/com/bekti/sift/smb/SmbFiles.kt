@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** The server and the path in its share of an smb://<server id>/<path> media URI. */
 data class SmbFile(val serverId: String, val path: String) {
@@ -65,19 +66,18 @@ suspend fun File.downloadTo(target: java.io.File) {
     val length = fileInformation.standardInformation.endOfFile
     RandomAccessFile(target, "rw").use { out ->
         out.setLength(length)
-        coroutineScope {
-            for (offset in 0 until length step CHUNK.toLong()) {
-                chunkReads.acquire()
-                launch(Dispatchers.IO) {
-                    try {
-                        val chunk = ByteBuffer.wrap(readAt(offset, CHUNK))
-                        while (chunk.hasRemaining()) out.channel.write(chunk, offset + chunk.position())
-                    } finally {
-                        chunkReads.release()
-                    }
-                }
-            }
+        inChunks(length) { offset ->
+            val chunk = ByteBuffer.wrap(readAt(offset, CHUNK))
+            while (chunk.hasRemaining()) out.channel.write(chunk, offset + chunk.position())
         }
+    }
+}
+
+/** Runs [copy] for the offset of each chunk of a file [length] bytes long, several at once, within [chunkReads]. */
+internal suspend fun inChunks(length: Long, copy: (offset: Long) -> Unit) = coroutineScope {
+    for (offset in 0 until length step CHUNK.toLong()) {
+        // The permit is taken inside the job: a job cancelled before it starts never runs a finally block.
+        launch(Dispatchers.IO) { chunkReads.withPermit { copy(offset) } }
     }
 }
 
@@ -85,4 +85,4 @@ private const val CHUNK = 1 shl 20
 
 // Chunk reads in flight across all downloads. Each holds its chunk a few times over while smbj decrypts it,
 // so this bounds the memory that downloads take together, whatever the number of downloads.
-private val chunkReads = Semaphore(8)
+internal val chunkReads = Semaphore(8)
