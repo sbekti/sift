@@ -9,6 +9,7 @@
     <string name="nothing_here">No photos or videos here</string>
     <string name="version">Version</string>
     <string name="thumbnail_size">Thumbnail size</string>
+    <string name="view">View</string>
     <string name="access_title">See your photos and videos</string>
     <string name="access_reason">Sift needs access to show the photos and videos on this device. It only reads them and never changes or deletes anything.</string>
     <string name="access_in_settings">To show your photos and videos, allow Photos and videos for Sift in its settings.</string>

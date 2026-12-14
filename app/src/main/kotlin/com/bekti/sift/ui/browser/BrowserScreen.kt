@@ -214,12 +214,15 @@ private fun Folder(
                         },
                         actions = {
                             SortButton(sort, onSort)
-                            ThumbnailSizeButton(size, onDone = { onTileSize(size.value.roundToInt()) })
-                            OverflowMenu(
+                            ViewButton(
+                                size,
+                                onSizeDone = { onTileSize(size.value.roundToInt()) },
                                 subfolders = subfolders,
                                 // Not at a source's top, so one tap can't scan a whole share or device.
                                 canIncludeSubfolders = location.path.isNotEmpty(),
-                                onSubfolders = onSubfolders,
+                                onSubfolders = onSubfolders
+                            )
+                            OverflowMenu(
                                 bookmarked = bookmarked,
                                 onBookmark = { onBookmark(Bookmark(location, title), !bookmarked) },
                                 onSettings = onSettings
@@ -471,13 +474,22 @@ private fun AccessPrompt(access: MediaAccessState, modifier: Modifier) {
 /** How much + and - change the tile size, in dp. */
 private const val TILE_STEP = 16f
 
-/** The grid's thumbnail size, as a slider in a small menu, as an alternative to pinching the grid. */
+/**
+ * What the grid shows: its thumbnail size, as a slider and an alternative to pinching the grid, and whether it
+ * includes the photos in subfolders.
+ */
 @Composable
-private fun ThumbnailSizeButton(size: SliderState, onDone: () -> Unit) {
+private fun ViewButton(
+    size: SliderState,
+    onSizeDone: () -> Unit,
+    subfolders: Boolean,
+    canIncludeSubfolders: Boolean,
+    onSubfolders: (Boolean) -> Unit
+) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.thumbnail_size)
     Box {
-        TooltipIconButton(R.drawable.ic_grid_view, label, { open = true })
+        TooltipIconButton(R.drawable.ic_grid_view, stringResource(R.string.view), { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Column(Modifier.width(320.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(label, style = MaterialTheme.typography.titleSmall)
@@ -490,37 +502,31 @@ private fun ThumbnailSizeButton(size: SliderState, onDone: () -> Unit) {
                     Slider(
                         state = size,
                         onValueChange = { size.value = it },
-                        onValueChangeFinished = onDone,
+                        onValueChangeFinished = onSizeDone,
                         modifier = Modifier.weight(1f).semantics { contentDescription = label }
                     )
                     Icon(painterResource(R.drawable.ic_image), null, Modifier.size(28.dp))
                 }
             }
+            HorizontalDivider()
+            MenuItem(
+                R.string.include_subfolders,
+                R.drawable.ic_folder,
+                close = { open = false },
+                enabled = canIncludeSubfolders,
+                checked = subfolders
+            ) { onSubfolders(!subfolders) }
         }
     }
 }
 
 @Composable
-private fun OverflowMenu(
-    subfolders: Boolean,
-    canIncludeSubfolders: Boolean,
-    onSubfolders: (Boolean) -> Unit,
-    bookmarked: Boolean,
-    onBookmark: () -> Unit,
-    onSettings: () -> Unit
-) {
+private fun OverflowMenu(bookmarked: Boolean, onBookmark: () -> Unit, onSettings: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TooltipIconButton(R.drawable.ic_more_vert, stringResource(R.string.more_options), { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val close = { open = false }
-            MenuItem(
-                R.string.include_subfolders,
-                R.drawable.ic_folder,
-                close,
-                enabled = canIncludeSubfolders,
-                checked = subfolders
-            ) { onSubfolders(!subfolders) }
             if (bookmarked) {
                 MenuItem(R.string.remove_bookmark, R.drawable.ic_bookmark_remove, close, onClick = onBookmark)
             } else {

@@ -15,10 +15,11 @@ from source (see [Build](#build)).
   for large tiles, so a folder of thousands of photos fills the screen at once.
 - While the grid rests on a network folder, loads the rest of its previews in
   the background, nearest first, on unmetered networks only.
-- Keeps thumbnails in a cache on the device, 1 GB by default. It never writes
-  anything to the server and never changes, moves, or deletes files.
+- Keeps thumbnails and photos in a cache on the device, 1 GB by default. It
+  never writes anything to the server and never changes, moves, or deletes
+  files.
 - Shows the photos of a folder and all folders under it with Include
-  subfolders in the menu.
+  subfolders in the View menu.
 - Sorts by name, date taken, date modified, size, or type, either way. Dates
   taken of network photos are read once and kept on the device.
 - Keeps bookmarked folders in the sidebar.
