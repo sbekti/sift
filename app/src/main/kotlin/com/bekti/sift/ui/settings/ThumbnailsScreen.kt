@@ -1,7 +1,7 @@
 package com.bekti.sift.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.bekti.sift.R
@@ -22,19 +21,19 @@ import com.bekti.sift.ui.components.ConfirmDialog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** Sharpening of network thumbnails, and the size and contents of the cache they live in. */
+/** Sharpening of network thumbnails, and the size and contents of the cache of network photos. */
 @Composable
 fun ThumbnailsScreen(settings: Settings, onSettings: ((Settings) -> Settings) -> Unit, onBack: (() -> Unit)?) {
     val app = LocalContext.current.applicationContext as SiftApplication
     val scope = rememberCoroutineScope()
-    val sizes = Settings.THUMBNAIL_CACHE_SIZES_MB
+    val sizes = Settings.CACHE_SIZES_MB
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    // Thumbnails and full photos, read when the page opens and after clearing.
-    var used by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    // Read when the page opens and after clearing.
+    var used by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(Unit) { used = app.cacheUsage() }
-    val step = remember(settings.thumbnailCacheMb) {
+    val step = remember(settings.cacheMb) {
         SliderState(
-            sizes.indexOf(settings.thumbnailCacheMb).coerceAtLeast(0).toFloat(),
+            sizes.indexOf(settings.cacheMb).coerceAtLeast(0).toFloat(),
             sizes.size - 2,
             0f..sizes.lastIndex.toFloat()
         )
@@ -49,17 +48,15 @@ fun ThumbnailsScreen(settings: Settings, onSettings: ((Settings) -> Settings) ->
         HelpText(stringResource(R.string.cache_size_summary))
         LabeledSlider(step, megabytes(sizes[step.value.roundToInt()].toLong() * MB)) {
             val mb = sizes[step.value.roundToInt()]
-            onSettings { it.copy(thumbnailCacheMb = mb) }
+            onSettings { it.copy(cacheMb = mb) }
         }
         ListItem(
-            supportingContent = {
-                used?.let { (thumbnails, photos) ->
-                    Text(stringResource(R.string.cache_used, megabytes(thumbnails), megabytes(photos)))
-                }
-            },
-            modifier = Modifier.clickable { confirmClear = true }
+            supportingContent = { used?.let { Text(megabytes(it)) } },
+            trailingContent = {
+                OutlinedButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.clear_cache)) }
+            }
         ) {
-            Text(stringResource(R.string.clear_cache))
+            Text(stringResource(R.string.cache_used))
         }
     }
 

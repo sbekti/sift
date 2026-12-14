@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
-import coil3.disk.DiskCache
 import com.bekti.sift.data.Settings
 import com.bekti.sift.data.Vault
 import com.bekti.sift.smb.SmbConnections
@@ -15,6 +14,7 @@ import com.bekti.sift.source.Location
 import com.bekti.sift.source.MediaSource
 import com.bekti.sift.thumb.DeviceThumbnailFetcher
 import com.bekti.sift.thumb.DeviceThumbnailKeyer
+import com.bekti.sift.thumb.ResizableDiskCache
 import com.bekti.sift.thumb.SmbImageFetcher
 import com.bekti.sift.thumb.SmbImageKeyer
 import com.bekti.sift.thumb.SmbThumbnailFetcher
@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
-import okio.Path.Companion.toOkioPath
 
 class SiftApplication :
     Application(),
@@ -41,7 +40,17 @@ class SiftApplication :
     val smbConnections by lazy { SmbConnections(vault) }
     private val smbSourceLazy = lazy { SmbSource(smbConnections) }
     val smbSource by smbSourceLazy
-    val thumbnails by lazy { ThumbnailCache(File(cacheDir, "thumbnails"), Settings().thumbnailCacheMb * MB) }
+
+    // The cache size set in Settings, a quarter for full photos and the rest for thumbnails, which are many times
+    // more in number and slower to load again a folder at a time. They open at the largest size, so nothing is
+    // dropped before the saved size, read in onCreate, applies.
+    private val thumbnailCache by lazy {
+        ResizableDiskCache(File(cacheDir, "thumbnails"), thumbnailShare(Settings.CACHE_SIZES_MB.last()))
+    }
+    private val photoCache by lazy {
+        ResizableDiskCache(File(cacheDir, "images"), photoShare(Settings.CACHE_SIZES_MB.last()))
+    }
+    val thumbnails by lazy { ThumbnailCache(thumbnailCache) }
     val takenDates by lazy { TakenDates(this, File(cacheDir, "taken.db"), smbConnections) }
     val warmer by lazy {
         ThumbnailWarmer(thumbnails, smbConnections, getSystemService(ConnectivityManager::class.java))
@@ -58,9 +67,11 @@ class SiftApplication :
 
     override fun onCreate() {
         super.onCreate()
-        // The cache follows the size set in Settings.
-        vault.settings.map { it.thumbnailCacheMb }.distinctUntilChanged()
-            .onEach { thumbnails.resize(it * MB) }
+        vault.settings.map { it.cacheMb }.distinctUntilChanged()
+            .onEach {
+                thumbnailCache.resize(thumbnailShare(it))
+                photoCache.resize(photoShare(it))
+            }
             .launchIn(scope)
     }
 
@@ -72,18 +83,15 @@ class SiftApplication :
 
     /** Empties every cache: thumbnails, full photos, images in memory, and folder listings. */
     suspend fun clearCaches() = withContext(Dispatchers.IO) {
-        thumbnails.clear()
+        thumbnailCache.clear()
+        photoCache.clear()
         takenDates.clear()
-        val loader = SingletonImageLoader.get(this@SiftApplication)
-        loader.diskCache?.clear()
-        loader.memoryCache?.clear()
+        SingletonImageLoader.get(this@SiftApplication).memoryCache?.clear()
         smbSource.forgetAll()
     }
 
-    /** Space the thumbnails and the full photos take on this device, in bytes. */
-    suspend fun cacheUsage(): Pair<Long, Long> = withContext(Dispatchers.IO) {
-        thumbnails.size to (SingletonImageLoader.get(this@SiftApplication).diskCache?.size ?: 0)
-    }
+    /** Space the thumbnails and the full photos take on this device together, in bytes. */
+    suspend fun cacheUsage(): Long = withContext(Dispatchers.IO) { thumbnailCache.size + photoCache.size }
 
     /** Drops what Sift keeps open or remembers for a share, after its settings changed or it was deleted. */
     suspend fun forgetServer(id: String) {
@@ -95,10 +103,8 @@ class SiftApplication :
         if (location.source.startsWith(SmbSource.PREFIX)) smbSource else deviceSource
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
-        // Full-size network photos for the viewer. Fixed in size, since it only needs the photos near the one shown.
-        .diskCache {
-            DiskCache.Builder().directory(File(cacheDir, "images").toOkioPath()).maxSizeBytes(256 * MB).build()
-        }
+        // Full-size network photos for the viewer.
+        .diskCache { photoCache }
         .components {
             add(DeviceThumbnailKeyer())
             add(DeviceThumbnailFetcher.Factory(contentResolver))
@@ -111,5 +117,9 @@ class SiftApplication :
 
     private companion object {
         const val MB = 1024L * 1024
+
+        fun photoShare(cacheMb: Int) = cacheMb * MB / 4
+
+        fun thumbnailShare(cacheMb: Int) = cacheMb * MB - photoShare(cacheMb)
     }
 }

@@ -2,6 +2,7 @@ package com.bekti.sift.data
 
 import com.bekti.sift.source.Location
 import com.bekti.sift.source.SortOrder
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** Everything Sift saves, except passwords, which live in [SecretStore]. */
@@ -20,8 +21,8 @@ data class Bookmark(val location: Location, val name: String)
 data class Settings(
     /** The width of a grid tile, in dp. */
     val tileSize: Int = 112,
-    /** How much space thumbnails of network photos may take on this device, in MB. */
-    val thumbnailCacheMb: Int = 1024,
+    /** How much space thumbnails and full photos from network folders may take on this device, in MB. */
+    @SerialName("thumbnailCacheMb") val cacheMb: Int = 1024,
     /** Whether tiles larger than a photo's stored preview load the whole photo for a sharp thumbnail. */
     val sharpen: Boolean = true,
     /** The order of photos and videos, the same in every folder. */
@@ -34,7 +35,7 @@ data class Settings(
     companion object {
         const val MIN_TILE_SIZE = 64
         const val MAX_TILE_SIZE = 256
-        val THUMBNAIL_CACHE_SIZES_MB = listOf(128, 256, 512, 1024, 2048, 4096)
+        val CACHE_SIZES_MB = listOf(128, 256, 512, 1024, 2048, 4096)
         val SLIDE_SECONDS = listOf(2, 3, 5, 10, 15, 30, 60)
     }
 }

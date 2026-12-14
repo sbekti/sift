@@ -15,9 +15,10 @@ class ThumbnailCacheTest {
 
     @Test
     fun aResizeKeepsTheThumbnails() {
-        val cache = ThumbnailCache(folder.root, 8L shl 20)
+        val disk = ResizableDiskCache(folder.root, 8L shl 20)
+        val cache = ThumbnailCache(disk)
         cache.write("a", byteArrayOf(1, 2, 3)).let { (it as SourceFetchResult).source.close() }
-        cache.resize(16L shl 20)
+        disk.resize(16L shl 20)
         assertEquals(listOf<Byte>(1, 2, 3), cache.bytes("a"))
         cache.write("b", byteArrayOf(4)).let { (it as SourceFetchResult).source.close() }
         assertEquals(listOf<Byte>(4), cache.bytes("b"))
@@ -25,7 +26,7 @@ class ThumbnailCacheTest {
 
     @Test
     fun aRemovedThumbnailIsGone() {
-        val cache = ThumbnailCache(folder.root, 8L shl 20)
+        val cache = ThumbnailCache(ResizableDiskCache(folder.root, 8L shl 20))
         cache.write("a", byteArrayOf(1)).let { (it as SourceFetchResult).source.close() }
         cache.remove("a")
         assertNull(cache.read("a"))

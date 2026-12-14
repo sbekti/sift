@@ -38,10 +38,10 @@
     <string name="thumbnails">Thumbnails</string>
     <string name="sharpen">Full-quality thumbnails</string>
     <string name="sharpen_summary">Large tiles of network photos load the whole photo for a sharp thumbnail. Photos without a stored preview always do. Turn off to save data over a slow connection.</string>
-    <string name="cache_size">Thumbnail cache size</string>
-    <string name="cache_size_summary">Thumbnails of network photos are kept on this device, never on the server. Full-size photos for the viewer have a cache of their own.</string>
-    <string name="cache_used">Thumbnails use %1$s, full-size photos %2$s</string>
-    <string name="clear_cache">Clear cache</string>
+    <string name="cache_size">Cache size</string>
+    <string name="cache_size_summary">Thumbnails and photos from network folders are kept on this device, never on the server.</string>
+    <string name="cache_used">Cache usage</string>
+    <string name="clear_cache">Clear</string>
     <string name="clear_cache_title">Clear cached thumbnails and photos?</string>
     <string name="clear_cache_text">Thumbnails and photos load again from the network as you browse. Nothing on the server changes.</string>
     <string name="add_server">Add network share</string>

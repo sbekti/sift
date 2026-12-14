@@ -28,7 +28,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import okio.Path.Companion.toOkioPath
 
 /**
  * A grid thumbnail of a photo or video on a network share. A quick one is the small preview stored in
@@ -80,35 +79,17 @@ class SmbImageKeyer : Keyer<SmbImage> {
  * Thumbnails of network photos on this device, least recently used first out, within a size the
  * person sets. Nothing is ever written to the server.
  */
-class ThumbnailCache(private val directory: File, maxBytes: Long) {
-    @Volatile
-    private var cache = build(maxBytes)
-
+class ThumbnailCache(private val cache: ResizableDiskCache) {
     val size get() = cache.size
 
     val maxSize get() = cache.maxSize
 
-    /**
-     * Applies a new size limit. Thumbnails over it are dropped, least recently used first. The old cache closes
-     * before the new one opens, as two must never share the directory; a request meeting the closed one in
-     * between finds nothing cached.
-     */
-    @Synchronized
-    fun resize(maxBytes: Long) {
-        if (maxBytes == cache.maxSize) return
-        cache.shutdown()
-        cache = build(maxBytes)
-    }
-
-    fun clear() = cache.clear()
-
     fun remove(key: String) {
-        open { cache.remove(key) }
+        cache.remove(key)
     }
 
     fun read(key: String): FetchResult? {
-        val cache = cache
-        val snapshot = open { cache.openSnapshot(key) } ?: return null
+        val snapshot = cache.openSnapshot(key) ?: return null
         return SourceFetchResult(
             ImageSource(snapshot.data, cache.fileSystem, key, snapshot),
             JPEG,
@@ -117,10 +98,7 @@ class ThumbnailCache(private val directory: File, maxBytes: Long) {
     }
 
     /** Whether a thumbnail is saved under [key]. */
-    fun contains(key: String): Boolean {
-        val cache = cache
-        return open { cache.openSnapshot(key)?.use { true } } ?: false
-    }
+    fun contains(key: String): Boolean = cache.openSnapshot(key)?.use { true } ?: false
 
     /** Saves [jpeg] under [key] and returns it as a fetch result, from the cache when it could be saved. */
     fun write(key: String, jpeg: ByteArray): FetchResult {
@@ -134,28 +112,15 @@ class ThumbnailCache(private val directory: File, maxBytes: Long) {
 
     /** Saves [jpeg] under [key], unless the cache can't take it now. */
     fun save(key: String, jpeg: ByteArray) {
-        val cache = cache
-        val editor = open { cache.openEditor(key) }
-        if (editor != null) {
-            try {
-                cache.fileSystem.write(editor.data) { write(jpeg) }
-                editor.commit()
-            } catch (_: Exception) {
-                // The thumbnail still shows. It just isn't kept.
-                editor.abort()
-            }
+        val editor = cache.openEditor(key) ?: return
+        try {
+            cache.fileSystem.write(editor.data) { write(jpeg) }
+            editor.commit()
+        } catch (_: Exception) {
+            // The thumbnail still shows. It just isn't kept.
+            editor.abort()
         }
     }
-
-    // Null when the cache closed for a resize at that moment.
-    private fun <T> open(action: () -> T): T? = try {
-        action()
-    } catch (_: IllegalStateException) {
-        null
-    }
-
-    private fun build(maxBytes: Long) =
-        DiskCache.Builder().directory(directory.toOkioPath()).maxSizeBytes(maxBytes).build()
 
     private companion object {
         const val JPEG = "image/jpeg"
