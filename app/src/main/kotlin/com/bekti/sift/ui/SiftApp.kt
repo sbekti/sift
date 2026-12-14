@@ -98,9 +98,18 @@ fun SiftApp() {
     val start = volumes.firstOrNull()?.location ?: Location("device:${MediaStore.VOLUME_EXTERNAL_PRIMARY}")
     val backStack = rememberNavBackStack(BrowseRoute(start))
 
+    // Folders gone back from, most recent last, for going forward again as in a browser.
+    val forward = rememberNavBackStack()
+
     // The first folder always stays, so Back from it leaves the app.
     fun pop() {
-        if (backStack.size > 1) backStack.removeLastOrNull()
+        if (backStack.size == 1) return
+        val top = backStack.removeAt(backStack.lastIndex)
+        if (top is BrowseRoute && backStack.last() is BrowseRoute) forward.add(top)
+    }
+
+    fun goForward() {
+        forward.removeLastOrNull()?.let(backStack::add)
     }
 
     // Settings shows its category list and the chosen page side by side when the window is wide enough.
@@ -132,6 +141,7 @@ fun SiftApp() {
 
     /** Goes back to [location] if it is on the way here, so Back keeps working as expected, or else forward to it. */
     fun open(location: Location) {
+        forward.clear()
         val index = backStack.indexOfLast { it == BrowseRoute(location) }
         if (index >= 0) {
             while (backStack.size > index + 1) backStack.removeAt(backStack.lastIndex)
@@ -147,6 +157,7 @@ fun SiftApp() {
             (it as? BrowseRoute)?.location?.source == source ||
                 (it as? ViewerRoute)?.location?.source == source
         }
+        forward.removeAll { (it as? BrowseRoute)?.location?.source == source }
         if (backStack.none { it is BrowseRoute }) backStack.add(0, BrowseRoute(start))
     }
 
@@ -200,9 +211,12 @@ fun SiftApp() {
                     },
                     lastViewed = lastViewed,
                     onOpenSource = { location ->
+                        forward.clear()
                         backStack.clear()
                         backStack.add(BrowseRoute(location))
                     },
+                    onBack = ::pop.takeIf { backStack.getOrNull(backStack.lastIndex - 1) is BrowseRoute },
+                    onForward = ::goForward.takeIf { forward.isNotEmpty() },
                     sidebarHidden = current.sidebarHidden,
                     onSidebarHidden = { hidden ->
                         scope.launch { vault.updateSettings { it.copy(sidebarHidden = hidden) } }

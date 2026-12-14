@@ -110,6 +110,8 @@ fun BrowserScreen(
     onOpenMedia: (Media) -> Unit,
     lastViewed: String?,
     onOpenSource: (Location) -> Unit,
+    onBack: (() -> Unit)?,
+    onForward: (() -> Unit)?,
     sidebarHidden: Boolean,
     onSidebarHidden: (Boolean) -> Unit,
     onSettings: () -> Unit
@@ -136,6 +138,8 @@ fun BrowserScreen(
             onOpenMedia = onOpenMedia,
             lastViewed = lastViewed,
             menu = menu,
+            onBack = onBack,
+            onForward = onForward,
             onSettings = onSettings,
             toTop = toTop
         )
@@ -189,6 +193,8 @@ private fun Folder(
     onOpenMedia: (Media) -> Unit,
     lastViewed: String?,
     menu: SidebarButton?,
+    onBack: (() -> Unit)?,
+    onForward: (() -> Unit)?,
     onSettings: () -> Unit,
     toTop: MutableSharedFlow<Unit>
 ) {
@@ -285,12 +291,14 @@ private fun Folder(
                         }
                 }
         ) {
-            // The two views have their own listings, and each starts at its top.
-            key(subfolders) {
-                if (location.source.startsWith(SmbSource.PREFIX)) {
-                    NetworkFolder(location, subfolders, padding, grid)
-                } else {
-                    DeviceFolder(location, subfolders, padding, grid)
+            HistorySwipe(onBack, onForward) {
+                // The two views have their own listings, and each starts at its top.
+                key(subfolders) {
+                    if (location.source.startsWith(SmbSource.PREFIX)) {
+                        NetworkFolder(location, subfolders, padding, grid)
+                    } else {
+                        DeviceFolder(location, subfolders, padding, grid)
+                    }
                 }
             }
         }

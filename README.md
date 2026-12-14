@@ -52,6 +52,8 @@ In the viewer:
 ## Gestures
 
 - Pinch the grid to change the thumbnail size.
+- Swipe right across the grid to go back to the folder before, and left to go
+  forward again, as in a browser.
 - Drag the handle that appears on the right edge while scrolling to move
   through a folder fast; a label shows where you are, and in a date sort the
   years show along the edge.
