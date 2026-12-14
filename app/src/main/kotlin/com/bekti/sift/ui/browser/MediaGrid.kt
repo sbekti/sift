@@ -3,6 +3,7 @@ package com.bekti.sift.ui.browser
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -64,12 +66,14 @@ import com.bekti.sift.thumb.SmbThumbnail
 import com.bekti.sift.thumb.nearestFirst
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Subfolders as compact tiles, then photos and videos as square tiles about [tileSize] dp wide.
  * Pinching with two fingers scales the tiles through [onZoom]. With a keyboard, the arrow keys move
  * between tiles and Enter or Space opens one. A grid that scrolls has a [Scrubber] for moving through it fast.
+ * Each [scrollToTop] takes it back to its top.
  */
 @Composable
 fun MediaGrid(
@@ -82,9 +86,11 @@ fun MediaGrid(
     sharpen: Boolean,
     sortBy: SortBy,
     onZoom: (Float) -> Unit,
-    onZoomEnd: () -> Unit
+    onZoomEnd: () -> Unit,
+    scrollToTop: Flow<Unit>
 ) {
     val grid = rememberLazyGridState()
+    LaunchedEffect(grid, scrollToTop) { scrollToTop.collect { grid.scrollToTop() } }
     val inputMode = LocalInputModeManager.current
     val lastViewedFocus = remember { FocusRequester() }
     // Back from the viewer, the photo it showed last comes into view, once, and with a keyboard it
@@ -257,6 +263,22 @@ private fun NetworkThumbnail(media: Media, description: String, sharpen: Boolean
             modifier = Modifier.fillMaxSize()
         )
     }
+}
+
+/**
+ * Scrolls to the top in one smooth move over the exact distance. From farther than the first item, it jumps to
+ * one screen from the top first. animateScrollToItem guesses the distance from the average row, which the short
+ * folder rows throw off, so it stops and starts again on the way.
+ */
+private suspend fun LazyGridState.scrollToTop() {
+    val distance = layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.let { -it.offset.y }
+        ?: layoutInfo.viewportSize.height.also {
+            scrollToItem(0, it)
+            // The frame after the jump lays out a screen of new tiles. The animation starts its clock after it,
+            // or that long frame would use up most of the animation at once.
+            withFrameNanos {}
+        }
+    animateScrollBy(-distance.toFloat())
 }
 
 private const val SHARPEN_AFTER_MS = 300L

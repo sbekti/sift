@@ -84,6 +84,7 @@ import com.bekti.sift.ui.components.MenuItem
 import com.bekti.sift.ui.components.TooltipIconButton
 import java.text.NumberFormat
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -111,6 +112,9 @@ fun BrowserScreen(
 ) {
     val wide = currentWindowAdaptiveInfoV2().windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
+    // Opening the folder already shown takes its grid back to the top instead, as reselecting a destination does.
+    val toTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val openSource: (Location) -> Unit = { if (it == location) toTop.tryEmit(Unit) else onOpenSource(it) }
     val folder: @Composable (onMenu: (() -> Unit)?) -> Unit = { onMenu ->
         Folder(
             location = location,
@@ -128,14 +132,15 @@ fun BrowserScreen(
             onOpenMedia = onOpenMedia,
             lastViewed = lastViewed,
             onMenu = onMenu,
-            onSettings = onSettings
+            onSettings = onSettings,
+            toTop = toTop
         )
     }
 
     if (wide) {
         PermanentNavigationDrawer(
             drawerContent = {
-                PermanentDrawerSheet { SidebarContent(sources, bookmarks, location, onOpenSource) }
+                PermanentDrawerSheet { SidebarContent(sources, bookmarks, location, openSource) }
             }
         ) {
             folder(null)
@@ -149,7 +154,7 @@ fun BrowserScreen(
                 ModalDrawerSheet(drawerState = drawer) {
                     SidebarContent(sources, bookmarks, location) {
                         scope.launch { drawer.close() }
-                        onOpenSource(it)
+                        openSource(it)
                     }
                 }
             }
@@ -177,7 +182,8 @@ private fun Folder(
     onOpenMedia: (Media) -> Unit,
     lastViewed: String?,
     onMenu: (() -> Unit)?,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    toTop: MutableSharedFlow<Unit>
 ) {
     val rootLabel = sources.firstOrNull { it.root.source == location.source }?.label.orEmpty()
     val title = location.path.trimEnd('/').substringAfterLast('/').ifEmpty { rootLabel }
@@ -195,7 +201,8 @@ private fun Folder(
             sharpen = sharpen,
             sortBy = sort.by,
             onZoom = { size.value = (size.value * it).coerceIn(range) },
-            onZoomEnd = { onTileSize(size.value.roundToInt()) }
+            onZoomEnd = { onTileSize(size.value.roundToInt()) },
+            scrollToTop = toTop
         )
     }
 
@@ -229,7 +236,12 @@ private fun Folder(
                             )
                         }
                     )
-                    Breadcrumbs(rootLabel, location, onOpen, Modifier.padding(horizontal = 8.dp))
+                    Breadcrumbs(
+                        rootLabel,
+                        location,
+                        onOpen = { if (it == location) toTop.tryEmit(Unit) else onOpen(it) },
+                        Modifier.padding(horizontal = 8.dp)
+                    )
                 }
             }
         }
