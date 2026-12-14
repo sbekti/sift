@@ -53,6 +53,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import com.bekti.sift.R
 import com.bekti.sift.SiftApplication
 import com.bekti.sift.source.Folder
@@ -214,7 +216,7 @@ private fun Tile(media: Media, sharpen: Boolean, focus: FocusRequester?, onClick
             NetworkThumbnail(media, description, sharpen && !media.video)
         } else {
             AsyncImage(
-                model = DeviceThumbnail(media),
+                model = rememberThumbnailRequest(DeviceThumbnail(media)),
                 contentDescription = description,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -249,7 +251,7 @@ private fun NetworkThumbnail(media: Media, description: String, sharpen: Boolean
         }
     }
     AsyncImage(
-        model = SmbThumbnail(media, sharp = false),
+        model = rememberThumbnailRequest(SmbThumbnail(media, sharp = false)),
         contentDescription = description,
         contentScale = ContentScale.Crop,
         onError = { if (it.result.throwable is NoPreviewException) noPreview = true },
@@ -257,7 +259,7 @@ private fun NetworkThumbnail(media: Media, description: String, sharpen: Boolean
     )
     if (sharp && wantSharp) {
         AsyncImage(
-            model = SmbThumbnail(media, sharp = true),
+            model = rememberThumbnailRequest(SmbThumbnail(media, sharp = true)),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -279,6 +281,17 @@ private suspend fun LazyGridState.scrollToTop() {
             withFrameNanos {}
         }
     animateScrollBy(-distance.toFloat())
+}
+
+/**
+ * A grid thumbnail as a plain bitmap rather than Coil's default hardware one. Each hardware bitmap holds a graphics
+ * buffer, and a scroll through a folder makes and drops hundreds; the render thread freed them while drawing, up to
+ * 90 ms in one frame. Plain bitmaps become textures the render thread keeps and drops cheaply.
+ */
+@Composable
+private fun rememberThumbnailRequest(data: Any): ImageRequest {
+    val context = LocalContext.current
+    return remember(data, context) { ImageRequest.Builder(context).data(data).allowHardware(false).build() }
 }
 
 private const val SHARPEN_AFTER_MS = 300L
