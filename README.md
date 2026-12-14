@@ -4,8 +4,8 @@ Sift is a fast photo and video browser for Android tablets, phones, and
 Chromebooks. It browses folders on the device and on SMB network shares, shows
 a grid of thumbnails almost at once, and opens photos full screen.
 
-It is under active development. There are no releases yet, so you build it
-from source (see [Build](#build)).
+Download the APK from [Releases](https://github.com/sbekti/sift/releases), or
+build it from source (see [Build](#build)).
 
 ## What it does
 
@@ -93,7 +93,10 @@ share one application ID (`com.bekti.sift`), so a device only ever has one
 Sift. Keep the key: Android only installs an update signed with the same key.
 
 CI builds the release APK with a throwaway key on every push to `main` and
-every pull request, and keeps it as a build artifact.
+every pull request, and keeps it as a build artifact. Pushing a tag such as
+`v1.0.0` that matches `versionName` publishes a release signed with the Sift
+key, which CI reads from the `SIGNING_KEY` (the base64 `signing.p12`) and
+`SIGNING_PASSWORD` repository secrets.
 
 ## Tests
 
