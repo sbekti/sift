@@ -69,7 +69,7 @@ import kotlinx.coroutines.flow.collectLatest
 /**
  * Subfolders as compact tiles, then photos and videos as square tiles about [tileSize] dp wide.
  * Pinching with two fingers scales the tiles through [onZoom]. With a keyboard, the arrow keys move
- * between tiles and Enter or Space opens one. A long grid has a [Scrubber] for moving through it fast.
+ * between tiles and Enter or Space opens one. A grid that scrolls has a [Scrubber] for moving through it fast.
  */
 @Composable
 fun MediaGrid(
@@ -155,7 +155,7 @@ fun MediaGrid(
             listing.media,
             listing.firstMediaItem,
             sortBy,
-            Modifier.align(Alignment.TopEnd).padding(
+            Modifier.padding(
                 top = contentPadding.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding()
             )

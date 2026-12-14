@@ -51,8 +51,9 @@ In the viewer:
 ## Gestures
 
 - Pinch the grid to change the thumbnail size.
-- In a long folder, drag the handle that appears on the right edge while
-  scrolling to move through it fast; a label shows where you are.
+- Drag the handle that appears on the right edge while scrolling to move
+  through a folder fast; a label shows where you are, and in a date sort the
+  years show along the edge.
 - In the viewer, swipe sideways to move between photos, drag down to close, and
   swipe up for the details. Pinch photos and videos to zoom; double-tap steps
   through fit, fill the screen, and 100%. While zoomed in, a swipe pans the
