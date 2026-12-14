@@ -56,6 +56,7 @@ import com.bekti.sift.SiftApplication
 import com.bekti.sift.source.Folder
 import com.bekti.sift.source.Listing
 import com.bekti.sift.source.Media
+import com.bekti.sift.source.SortBy
 import com.bekti.sift.thumb.DeviceThumbnail
 import com.bekti.sift.thumb.NoPreviewException
 import com.bekti.sift.thumb.QUICK_PX
@@ -68,7 +69,7 @@ import kotlinx.coroutines.flow.collectLatest
 /**
  * Subfolders as compact tiles, then photos and videos as square tiles about [tileSize] dp wide.
  * Pinching with two fingers scales the tiles through [onZoom]. With a keyboard, the arrow keys move
- * between tiles and Enter or Space opens one.
+ * between tiles and Enter or Space opens one. A long grid has a [Scrubber] for moving through it fast.
  */
 @Composable
 fun MediaGrid(
@@ -79,6 +80,7 @@ fun MediaGrid(
     onOpenMedia: (Media) -> Unit,
     lastViewed: String?,
     sharpen: Boolean,
+    sortBy: SortBy,
     onZoom: (Float) -> Unit,
     onZoomEnd: () -> Unit
 ) {
@@ -116,36 +118,48 @@ fun MediaGrid(
     val tilePx = with(LocalDensity.current) { tileSize.dp.toPx() }
     val zoom by rememberUpdatedState(onZoom)
     val zoomEnd by rememberUpdatedState(onZoomEnd)
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(tileSize.dp),
-        state = grid,
-        contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
-        verticalArrangement = Arrangement.spacedBy(TILE_GAP),
-        modifier = Modifier.fillMaxSize().pinchToZoom({ zoom(it) }, { zoomEnd() })
-    ) {
-        // Folder tiles are as many columns wide as it takes for a short name to fit.
-        val folderSpan = ceil(FOLDER_WIDTH / tileSize).toInt()
-        items(
-            listing.folders,
-            key = { "folder:${it.location.path}" },
-            span = { GridItemSpan(folderSpan.coerceAtMost(maxLineSpan)) },
-            contentType = { "folder" }
-        ) { folder ->
-            FolderTile(folder, onClick = { onOpenFolder(folder) })
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(tileSize.dp),
+            state = grid,
+            contentPadding = contentPadding,
+            horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
+            verticalArrangement = Arrangement.spacedBy(TILE_GAP),
+            modifier = Modifier.fillMaxSize().pinchToZoom({ zoom(it) }, { zoomEnd() })
+        ) {
+            // Folder tiles are as many columns wide as it takes for a short name to fit.
+            val folderSpan = ceil(FOLDER_WIDTH / tileSize).toInt()
+            items(
+                listing.folders,
+                key = { "folder:${it.location.path}" },
+                span = { GridItemSpan(folderSpan.coerceAtMost(maxLineSpan)) },
+                contentType = { "folder" }
+            ) { folder ->
+                FolderTile(folder, onClick = { onOpenFolder(folder) })
+            }
+            if (listing.folders.isNotEmpty()) {
+                // Starts the photos on a line of their own.
+                item(key = "gap", span = { GridItemSpan(maxLineSpan) }, contentType = "gap") {}
+            }
+            items(listing.media, key = { it.uri }, contentType = { "media" }) { media ->
+                Tile(
+                    media,
+                    sharpen = sharpen && tilePx > QUICK_PX,
+                    focus = if (media.uri == lastViewed) lastViewedFocus else null,
+                    onClick = { onOpenMedia(media) }
+                )
+            }
         }
-        if (listing.folders.isNotEmpty()) {
-            // Starts the photos on a line of their own.
-            item(key = "gap", span = { GridItemSpan(maxLineSpan) }, contentType = "gap") {}
-        }
-        items(listing.media, key = { it.uri }, contentType = { "media" }) { media ->
-            Tile(
-                media,
-                sharpen = sharpen && tilePx > QUICK_PX,
-                focus = if (media.uri == lastViewed) lastViewedFocus else null,
-                onClick = { onOpenMedia(media) }
+        Scrubber(
+            grid,
+            listing.media,
+            listing.firstMediaItem,
+            sortBy,
+            Modifier.align(Alignment.TopEnd).padding(
+                top = contentPadding.calculateTopPadding(),
+                bottom = contentPadding.calculateBottomPadding()
             )
-        }
+        )
     }
 }
 

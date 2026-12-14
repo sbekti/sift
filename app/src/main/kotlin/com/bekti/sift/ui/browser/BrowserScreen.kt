@@ -193,6 +193,7 @@ private fun Folder(
             onOpenMedia = onOpenMedia,
             lastViewed = lastViewed,
             sharpen = sharpen,
+            sortBy = sort.by,
             onZoom = { size.value = (size.value * it).coerceIn(range) },
             onZoomEnd = { onTileSize(size.value.roundToInt()) }
         )
