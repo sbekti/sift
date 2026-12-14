@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Sift</string>
     <string name="open_sidebar">Open sidebar</string>
+    <string name="hide_sidebar">Hide sidebar</string>
+    <string name="show_sidebar">Show sidebar</string>
     <string name="more_options">More options</string>
     <string name="back">Back</string>
     <string name="settings">Settings</string>

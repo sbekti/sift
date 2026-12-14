@@ -203,6 +203,10 @@ fun SiftApp() {
                         backStack.clear()
                         backStack.add(BrowseRoute(location))
                     },
+                    sidebarHidden = current.sidebarHidden,
+                    onSidebarHidden = { hidden ->
+                        scope.launch { vault.updateSettings { it.copy(sidebarHidden = hidden) } }
+                    },
                     onSettings = ::openSettings
                 )
             }

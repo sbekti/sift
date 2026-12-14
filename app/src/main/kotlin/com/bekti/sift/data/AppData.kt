@@ -30,7 +30,9 @@ data class Settings(
     /** How long the slideshow shows each photo, in seconds. */
     val slideSeconds: Int = 5,
     /** Whether the slideshow picks photos at random rather than in order. */
-    val shuffle: Boolean = false
+    val shuffle: Boolean = false,
+    /** Whether the sidebar is hidden on wide windows, where it otherwise stays open beside the grid. */
+    val sidebarHidden: Boolean = false
 ) {
     companion object {
         const val MIN_TILE_SIZE = 64

@@ -1,6 +1,9 @@
 package com.bekti.sift.ui.browser
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +31,6 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PermanentDrawerSheet
-import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
@@ -108,6 +110,8 @@ fun BrowserScreen(
     onOpenMedia: (Media) -> Unit,
     lastViewed: String?,
     onOpenSource: (Location) -> Unit,
+    sidebarHidden: Boolean,
+    onSidebarHidden: (Boolean) -> Unit,
     onSettings: () -> Unit
 ) {
     val wide = currentWindowAdaptiveInfoV2().windowSizeClass
@@ -115,7 +119,7 @@ fun BrowserScreen(
     // Opening the folder already shown takes its grid back to the top instead, as reselecting a destination does.
     val toTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val openSource: (Location) -> Unit = { if (it == location) toTop.tryEmit(Unit) else onOpenSource(it) }
-    val folder: @Composable (onMenu: (() -> Unit)?) -> Unit = { onMenu ->
+    val folder: @Composable (menu: SidebarButton?) -> Unit = { menu ->
         Folder(
             location = location,
             sources = sources,
@@ -131,19 +135,22 @@ fun BrowserScreen(
             onOpen = onOpen,
             onOpenMedia = onOpenMedia,
             lastViewed = lastViewed,
-            onMenu = onMenu,
+            menu = menu,
             onSettings = onSettings,
             toTop = toTop
         )
     }
 
     if (wide) {
-        PermanentNavigationDrawer(
-            drawerContent = {
+        // Beside the grid, as a permanent drawer is, but it can slide away to give the grid the whole width.
+        Row(Modifier.fillMaxSize()) {
+            AnimatedVisibility(!sidebarHidden, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                 PermanentDrawerSheet { SidebarContent(sources, bookmarks, location, openSource) }
             }
-        ) {
-            folder(null)
+            Box(Modifier.weight(1f)) {
+                val label = if (sidebarHidden) R.string.show_sidebar else R.string.hide_sidebar
+                folder(SidebarButton(label) { onSidebarHidden(!sidebarHidden) })
+            }
         }
     } else {
         val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -159,7 +166,7 @@ fun BrowserScreen(
                 }
             }
         ) {
-            folder { scope.launch { drawer.open() } }
+            folder(SidebarButton(R.string.open_sidebar) { scope.launch { drawer.open() } })
         }
     }
 }
@@ -181,7 +188,7 @@ private fun Folder(
     onOpen: (Location) -> Unit,
     onOpenMedia: (Media) -> Unit,
     lastViewed: String?,
-    onMenu: (() -> Unit)?,
+    menu: SidebarButton?,
     onSettings: () -> Unit,
     toTop: MutableSharedFlow<Unit>
 ) {
@@ -215,8 +222,8 @@ private fun Folder(
                         title = { Text(title, maxLines = 1) },
                         subtitle = { if (subfolders) Text(stringResource(R.string.including_subfolders)) },
                         navigationIcon = {
-                            if (onMenu != null) {
-                                TooltipIconButton(R.drawable.ic_menu, stringResource(R.string.open_sidebar), onMenu)
+                            if (menu != null) {
+                                TooltipIconButton(R.drawable.ic_menu, stringResource(menu.label), menu.onClick)
                             }
                         },
                         actions = {
@@ -482,6 +489,9 @@ private fun AccessPrompt(access: MediaAccessState, modifier: Modifier) {
         }
     }
 }
+
+/** The menu button at the start of the top bar, which opens, hides, or shows the sidebar. */
+private class SidebarButton(@StringRes val label: Int, val onClick: () -> Unit)
 
 /** How much + and - change the tile size, in dp. */
 private const val TILE_STEP = 16f
