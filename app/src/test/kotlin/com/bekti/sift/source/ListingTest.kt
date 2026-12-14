@@ -77,6 +77,19 @@ class ListingTest {
     }
 
     @Test
+    fun ordersByDateTakenAndElseByDateModified() {
+        val listing = Listing(
+            media = listOf(
+                media("a.jpg", 1, 300).copy(taken = 50),
+                media("b.png", 1, 100),
+                media("c.jpg", 1, 10).copy(taken = 200)
+            )
+        )
+        assertEquals(listOf("a.jpg", "b.png", "c.jpg"), listing.names(SortOrder(SortBy.Taken)))
+        assertEquals(listOf("c.jpg", "b.png", "a.jpg"), listing.names(SortOrder(SortBy.Taken, descending = true)))
+    }
+
+    @Test
     fun ordersBySizeAndKeepsFoldersByName() {
         val sorted = sample.sorted(SortOrder(SortBy.Size, descending = true))
         assertEquals(listOf("1.png", "3.jpg", "2.jpg"), sorted.media.map { it.name })

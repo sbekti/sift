@@ -18,7 +18,7 @@ data class Listing(
 
 /** What the photos and videos of a listing are ordered by. */
 @Serializable
-enum class SortBy { Name, Modified, Size, Type }
+enum class SortBy { Name, Taken, Modified, Size, Type }
 
 @Serializable
 data class SortOrder(val by: SortBy = SortBy.Name, val descending: Boolean = false)
@@ -30,8 +30,14 @@ data class SortOrder(val by: SortBy = SortBy.Name, val descending: Boolean = fal
 fun Listing.sorted(order: SortOrder): Listing {
     val sorted = when (order.by) {
         SortBy.Name -> media
+
+        // A photo that doesn't record when it was taken goes by when it was last changed.
+        SortBy.Taken -> media.sortedBy { it.taken ?: it.modified }
+
         SortBy.Modified -> media.sortedBy { it.modified }
+
         SortBy.Size -> media.sortedBy { it.size }
+
         SortBy.Type -> media.sortedBy { it.name.substringAfterLast('.', "").lowercase() }
     }
     return copy(
@@ -43,8 +49,18 @@ fun Listing.sorted(order: SortOrder): Listing {
 /** A subfolder. [location] is where it leads. */
 data class Folder(val name: String, val location: Location)
 
-/** A photo or video. [uri] identifies it to its source. [modified] is in seconds since 1970. */
-data class Media(val name: String, val uri: String, val video: Boolean, val size: Long, val modified: Long)
+/**
+ * A photo or video. [uri] identifies it to its source. [modified] and [taken], when it was taken if the file
+ * records it, are in seconds since 1970.
+ */
+data class Media(
+    val name: String,
+    val uri: String,
+    val video: Boolean,
+    val size: Long,
+    val modified: Long,
+    val taken: Long? = null
+)
 
 /** Compares names the way people read them: case doesn't matter, and IMG_2 comes before IMG_10. */
 object NaturalOrder : Comparator<String> {

@@ -563,6 +563,7 @@ private fun Choice(@StringRes label: Int, selected: Boolean, onClick: () -> Unit
 private val SortBy.label
     get() = when (this) {
         SortBy.Name -> R.string.sort_name
+        SortBy.Taken -> R.string.sort_taken
         SortBy.Modified -> R.string.sort_modified
         SortBy.Size -> R.string.sort_size
         SortBy.Type -> R.string.sort_type
@@ -572,6 +573,6 @@ private val SortBy.label
 private val SortBy.descendingLabel
     get() = when (this) {
         SortBy.Name, SortBy.Type -> R.string.sort_z_to_a
-        SortBy.Modified -> R.string.sort_newest_first
+        SortBy.Taken, SortBy.Modified -> R.string.sort_newest_first
         SortBy.Size -> R.string.sort_largest_first
     }

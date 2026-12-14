@@ -91,6 +91,7 @@
     <string name="remove_bookmark">Remove bookmark</string>
     <string name="sort">Sort</string>
     <string name="sort_name">Name</string>
+    <string name="sort_taken">Date taken</string>
     <string name="sort_modified">Date modified</string>
     <string name="sort_size">Size</string>
     <string name="sort_type">Type</string>

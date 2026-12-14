@@ -62,7 +62,8 @@ class DeviceSource(private val resolver: ContentResolver) : MediaSource {
                     FileColumns.DISPLAY_NAME,
                     FileColumns.SIZE,
                     FileColumns.DATE_MODIFIED,
-                    FileColumns.MEDIA_TYPE
+                    FileColumns.MEDIA_TYPE,
+                    FileColumns.DATE_TAKEN
                 ),
                 "${FileColumns.MEDIA_TYPE} IN (?, ?) AND ${FileColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'",
                 arrayOf(
@@ -88,7 +89,9 @@ class DeviceSource(private val resolver: ContentResolver) : MediaSource {
                             uri = ContentUris.withAppendedId(collection, cursor.getLong(0)).toString(),
                             video = video,
                             size = cursor.getLong(3),
-                            modified = cursor.getLong(4)
+                            modified = cursor.getLong(4),
+                            // In milliseconds, unlike the date modified.
+                            taken = cursor.getLong(6).takeIf { it > 0 }?.div(1000)
                         )
                     )
                 }
