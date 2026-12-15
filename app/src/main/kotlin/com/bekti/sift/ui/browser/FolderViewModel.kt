@@ -68,7 +68,9 @@ class FolderViewModel(
         }
         // Sorting a scan of many subfolders takes a moment, so it stays off the main thread.
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FolderState.Loading)
+        // Kept while the screen is on the back stack. Listing again on return from the viewer would restart a scan
+        // of subfolders from its first partial result, and the grid would lose its place.
+        .stateIn(viewModelScope, SharingStarted.Lazily, FolderState.Loading)
 
     fun onAccessChanged(access: MediaAccess) = trigger.update { it.copy(access = access) }
 
