@@ -62,10 +62,10 @@ class ThumbnailWarmer(
 
 /**
  * The positions of [count] items, nearest to the visible [first]..[last] first, ahead and behind in turn,
- * leaving out the visible ones, which load anyway.
+ * leaving out the visible ones, which load anyway. The visible range lies before the items when only folders show.
  */
 fun nearestFirst(count: Int, first: Int, last: Int): List<Int> {
-    val ahead = (last + 1 until count).iterator()
+    val ahead = ((last + 1).coerceAtLeast(0) until count).iterator()
     val behind = (first - 1 downTo 0).iterator()
     return buildList {
         while (ahead.hasNext() || behind.hasNext()) {
