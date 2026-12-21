@@ -38,7 +38,7 @@ fun Listing.sorted(order: SortOrder): Listing {
 
         SortBy.Size -> media.sortedBy { it.size }
 
-        SortBy.Type -> media.sortedBy { it.name.substringAfterLast('.', "").lowercase() }
+        SortBy.Type -> media.sortedBy { it.extension }
     }
     return copy(
         folders = if (order.descending && order.by == SortBy.Name) folders.asReversed() else folders,
@@ -60,7 +60,12 @@ data class Media(
     val size: Long,
     val modified: Long,
     val taken: Long? = null
-)
+) {
+    val extension get() = extensionOf(name)
+
+    /** Whether it's on a network share rather than on this device. */
+    val isNetwork get() = uri.startsWith("smb://")
+}
 
 /** Compares names the way people read them: case doesn't matter, and IMG_2 comes before IMG_10. */
 object NaturalOrder : Comparator<String> {

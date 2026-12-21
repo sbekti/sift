@@ -70,7 +70,7 @@ fun rememberVideoPlayer(media: Media, autoplay: Boolean): Player {
     var position by rememberSaveable { mutableLongStateOf(0) }
     var playing by rememberSaveable { mutableStateOf(autoplay) }
     val player = remember(media.uri) {
-        val source = if (media.uri.startsWith("smb://")) {
+        val source = if (media.isNetwork) {
             DataSource.Factory { SmbDataSource(app.smbConnections) }
         } else {
             DefaultDataSource.Factory(context)
@@ -133,7 +133,7 @@ fun Player.togglePlay() {
 fun VideoPage(media: Media, zoom: ZoomableState, player: Player?, controls: Boolean, onTap: () -> Unit) {
     val poster = @Composable {
         AsyncImage(
-            model = if (media.uri.startsWith("smb://")) SmbThumbnail(media, sharp = false) else DeviceThumbnail(media),
+            model = if (media.isNetwork) SmbThumbnail(media, sharp = false) else DeviceThumbnail(media),
             contentDescription = media.name,
             modifier = Modifier.fillMaxSize()
         )

@@ -80,7 +80,6 @@ import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.bekti.sift.R
 import com.bekti.sift.SiftApplication
-import com.bekti.sift.smb.SmbSource
 import com.bekti.sift.source.Location
 import com.bekti.sift.source.Media
 import com.bekti.sift.thumb.DeviceThumbnail
@@ -128,7 +127,7 @@ fun ViewerScreen(
     // The grid just listed these folders, so the viewer reuses those listings instead of reading them again.
     val viewModel =
         viewModel {
-            val network = location.source.startsWith(SmbSource.PREFIX)
+            val network = location.isNetwork
             FolderViewModel(
                 app.source(location),
                 location,
@@ -433,7 +432,7 @@ private fun Viewer(
 private fun Page(media: Media, zoom: ZoomableState, player: Player?, chrome: Boolean, onTap: () -> Unit) {
     if (media.video) {
         VideoPage(media, zoom, player, controls = chrome, onTap = onTap)
-    } else if (media.uri.startsWith("smb://")) {
+    } else if (media.isNetwork) {
         val image = rememberZoomableImageState(zoom)
         // The grid's thumbnail shows until the full photo arrives over the network.
         if (!image.isImageDisplayed) {
@@ -477,6 +476,8 @@ private class DragDown {
     /** 0 at rest, 1 once the photo has shrunk as far as it goes. */
     val progress get() = (abs(offset.y) / (height / 2) / MAX_SHRINK).coerceIn(0f, 1f)
     val scale get() = 1f - MAX_SHRINK * progress
+
+    suspend fun springBack() = animate(Offset.VectorConverter, offset, Offset.Zero) { value, _ -> offset = value }
 }
 
 /**
@@ -521,9 +522,7 @@ private fun Modifier.verticalDrags(
             if (state.offset.y > DRAG_DISTANCE.toPx()) {
                 onClose()
             } else {
-                settle = launch {
-                    animate(Offset.VectorConverter, state.offset, Offset.Zero) { value, _ -> state.offset = value }
-                }
+                settle = launch { state.springBack() }
             }
         }
     }
@@ -625,9 +624,7 @@ private fun Modifier.pullPastTop(zoom: ZoomableState, state: DragDown, page: Int
                 if (past >= EDGE_DISTANCE.toPx()) {
                     onClose()
                 } else {
-                    settle = launch {
-                        animate(Offset.VectorConverter, state.offset, Offset.Zero) { value, _ -> state.offset = value }
-                    }
+                    settle = launch { state.springBack() }
                 }
             }
         }

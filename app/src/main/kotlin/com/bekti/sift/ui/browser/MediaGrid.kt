@@ -110,7 +110,7 @@ fun MediaGrid(
         }
     }
     // Previews of a network folder's photos load in the background while the grid rests, nearest to the screen first.
-    if (listing.media.firstOrNull()?.uri?.startsWith("smb://") == true) {
+    if (listing.media.firstOrNull()?.isNetwork == true) {
         val app = LocalContext.current.applicationContext as SiftApplication
         LaunchedEffect(listing, grid) {
             snapshotFlow { grid.isScrollInProgress }.collectLatest { scrolling ->
@@ -211,7 +211,7 @@ private fun Tile(media: Media, sharpen: Boolean, focus: FocusRequester?, onClick
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
     ) {
-        if (media.uri.startsWith("smb://")) {
+        if (media.isNetwork) {
             // A video's frame is its only thumbnail.
             NetworkThumbnail(media, description, sharpen && !media.video)
         } else {

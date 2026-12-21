@@ -270,7 +270,7 @@ private fun rememberLabel(by: SortBy): (Media) -> String {
             SortBy.Modified -> monthOf(Modified)
             SortBy.Name -> { media -> media.name }
             SortBy.Size -> { media -> Formatter.formatShortFileSize(context, media.size) }
-            SortBy.Type -> { media -> media.name.substringAfterLast('.', "").uppercase() }
+            SortBy.Type -> { media -> media.extension.uppercase() }
         }
     }
 }

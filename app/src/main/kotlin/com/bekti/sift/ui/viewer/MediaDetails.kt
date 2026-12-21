@@ -28,7 +28,7 @@ data class MediaDetails(
 fun readDetails(context: Context, media: Media): MediaDetails {
     if (media.video) return MediaDetails()
     val exif = runCatching {
-        if (media.uri.startsWith("smb://")) {
+        if (media.isNetwork) {
             SingletonImageLoader.get(context).diskCache?.withDownloadedPhoto(media) { ExifInterface(it) }
         } else {
             context.contentResolver.openInputStream(media.uri.toUri())?.use { ExifInterface(it) }

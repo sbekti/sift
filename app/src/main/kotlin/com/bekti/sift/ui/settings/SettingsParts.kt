@@ -20,6 +20,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.bekti.sift.R
 import com.bekti.sift.ui.components.TooltipIconButton
+import kotlin.math.roundToInt
 
 /** A settings page that scrolls. The back arrow shows when the page fills the window. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,18 +93,30 @@ internal fun SwitchRow(title: String, summary: String?, checked: Boolean, onChan
     }
 }
 
-/** A slider with its current value written beside it. Moving it shows the value, and letting go calls [onDone]. */
+/** A slider over [choices] with the current one written beside it. Letting go calls [onChange]. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LabeledSlider(state: SliderState, label: String, onDone: () -> Unit) {
+internal fun ChoiceSlider(
+    choices: List<Int>,
+    selected: Int,
+    label: @Composable (Int) -> String,
+    onChange: (Int) -> Unit
+) {
+    val state = remember(selected) {
+        val index = choices.indexOf(selected).coerceAtLeast(0)
+        SliderState(index.toFloat(), choices.size - 2, 0f..choices.lastIndex.toFloat())
+    }
+    val choice = choices[state.value.roundToInt()]
+    val text = label(choice)
     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Slider(
             state = state,
             onValueChange = { state.value = it },
-            onValueChangeFinished = onDone,
+            onValueChangeFinished = { onChange(choice) },
             // Read out as the value it stands for, not as a position.
-            modifier = Modifier.weight(1f).semantics { stateDescription = label }
+            modifier = Modifier.weight(1f).semantics { stateDescription = text }
         )
         // A fixed width, so the slider keeps its length as the value changes.
-        Text(label, maxLines = 1, modifier = Modifier.width(120.dp).padding(start = 16.dp))
+        Text(text, maxLines = 1, modifier = Modifier.width(120.dp).padding(start = 16.dp))
     }
 }

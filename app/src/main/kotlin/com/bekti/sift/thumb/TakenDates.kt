@@ -145,7 +145,7 @@ class TakenDates(context: Context, file: File, private val connections: SmbConne
 /** When [media] was taken, in seconds since 1970, from the EXIF data at the start of its file. */
 internal fun takenFrom(media: Media, read: (offset: Long, length: Int) -> ByteArray): Long? {
     val exif = try {
-        when (media.name.substringAfterLast('.').lowercase()) {
+        when (media.extension) {
             // ExifInterface takes EXIF on its own only after the "Exif" marker a JPEG would have.
             "heic", "heif" -> HeifThumbnail.exif(media.size, read)?.let {
                 ExifInterface(ByteArrayInputStream(EXIF_MARKER + it), ExifInterface.STREAM_TYPE_EXIF_DATA_ONLY)

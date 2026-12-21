@@ -99,8 +99,7 @@ class SiftApplication :
         smbSource.forget(id)
     }
 
-    fun source(location: Location): MediaSource =
-        if (location.source.startsWith(SmbSource.PREFIX)) smbSource else deviceSource
+    fun source(location: Location): MediaSource = if (location.isNetwork) smbSource else deviceSource
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
         // Full-size network photos for the viewer.

@@ -75,7 +75,6 @@ import com.bekti.sift.R
 import com.bekti.sift.SiftApplication
 import com.bekti.sift.data.Bookmark
 import com.bekti.sift.data.Settings
-import com.bekti.sift.smb.SmbSource
 import com.bekti.sift.source.Listing
 import com.bekti.sift.source.Location
 import com.bekti.sift.source.Media
@@ -93,6 +92,7 @@ import kotlinx.coroutines.launch
  * A folder of photos and videos, with the sources sidebar. The sidebar stays open on wide windows
  * and slides in from the menu button on narrow ones.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(
     location: Location,
@@ -116,93 +116,14 @@ fun BrowserScreen(
     onSidebarHidden: (Boolean) -> Unit,
     onSettings: () -> Unit
 ) {
-    val wide = currentWindowAdaptiveInfoV2().windowSizeClass
-        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
     // Opening the folder already shown takes its grid back to the top instead, as reselecting a destination does.
     val toTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
-    val openSource: (Location) -> Unit = { if (it == location) toTop.tryEmit(Unit) else onOpenSource(it) }
-    val folder: @Composable (menu: SidebarButton?) -> Unit = { menu ->
-        Folder(
-            location = location,
-            sources = sources,
-            bookmarked = bookmarks.any { it.location == location },
-            onBookmark = onBookmark,
-            tileSize = tileSize,
-            onTileSize = onTileSize,
-            sort = sort,
-            onSort = onSort,
-            sharpen = sharpen,
-            subfolders = subfolders,
-            onSubfolders = onSubfolders,
-            onOpen = onOpen,
-            onOpenMedia = onOpenMedia,
-            lastViewed = lastViewed,
-            menu = menu,
-            onBack = onBack,
-            onForward = onForward,
-            onSettings = onSettings,
-            toTop = toTop
-        )
-    }
-
-    if (wide) {
-        // Beside the grid, as a permanent drawer is, but it can slide away to give the grid the whole width.
-        Row(Modifier.fillMaxSize()) {
-            AnimatedVisibility(!sidebarHidden, enter = expandHorizontally(), exit = shrinkHorizontally()) {
-                PermanentDrawerSheet { SidebarContent(sources, bookmarks, location, openSource) }
-            }
-            Box(Modifier.weight(1f)) {
-                val label = if (sidebarHidden) R.string.show_sidebar else R.string.hide_sidebar
-                folder(SidebarButton(label) { onSidebarHidden(!sidebarHidden) })
-            }
-        }
-    } else {
-        val drawer = rememberDrawerState(DrawerValue.Closed)
-        val scope = rememberCoroutineScope()
-        ModalNavigationDrawer(
-            drawerState = drawer,
-            drawerContent = {
-                ModalDrawerSheet(drawerState = drawer) {
-                    SidebarContent(sources, bookmarks, location) {
-                        scope.launch { drawer.close() }
-                        openSource(it)
-                    }
-                }
-            }
-        ) {
-            folder(SidebarButton(R.string.open_sidebar) { scope.launch { drawer.open() } })
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Folder(
-    location: Location,
-    sources: List<SourceEntry>,
-    bookmarked: Boolean,
-    onBookmark: (Bookmark, Boolean) -> Unit,
-    tileSize: Int,
-    onTileSize: (Int) -> Unit,
-    sort: SortOrder,
-    onSort: (SortOrder) -> Unit,
-    sharpen: Boolean,
-    subfolders: Boolean,
-    onSubfolders: (Boolean) -> Unit,
-    onOpen: (Location) -> Unit,
-    onOpenMedia: (Media) -> Unit,
-    lastViewed: String?,
-    menu: SidebarButton?,
-    onBack: (() -> Unit)?,
-    onForward: (() -> Unit)?,
-    onSettings: () -> Unit,
-    toTop: MutableSharedFlow<Unit>
-) {
     val rootLabel = sources.firstOrNull { it.root.source == location.source }?.label.orEmpty()
     val title = location.path.trimEnd('/').substringAfterLast('/').ifEmpty { rootLabel }
     // The tile size follows the slider and pinches at once, and is saved when they end.
     val range = Settings.MIN_TILE_SIZE.toFloat()..Settings.MAX_TILE_SIZE.toFloat()
     val size = remember(tileSize) { SliderState(tileSize.toFloat(), 0, range) }
+    val bookmarked = bookmarks.any { it.location == location }
     val grid: @Composable (Listing, PaddingValues) -> Unit = { listing, padding ->
         MediaGrid(
             listing = listing,
@@ -219,89 +140,137 @@ private fun Folder(
         )
     }
 
-    Scaffold(
-        topBar = {
-            // Opaque, so the grid scrolls under it rather than showing through the breadcrumbs.
-            Surface {
-                Column {
-                    TopAppBar(
-                        title = { Text(title, maxLines = 1) },
-                        subtitle = { if (subfolders) Text(stringResource(R.string.including_subfolders)) },
-                        navigationIcon = {
-                            if (menu != null) {
-                                TooltipIconButton(R.drawable.ic_menu, stringResource(menu.label), menu.onClick)
-                            }
-                        },
-                        actions = {
-                            SortButton(sort, onSort)
-                            ViewButton(
-                                size,
-                                onSizeDone = { onTileSize(size.value.roundToInt()) },
-                                subfolders = subfolders,
-                                // Not at a source's top, so one tap can't scan a whole share or device.
-                                canIncludeSubfolders = location.path.isNotEmpty(),
-                                onSubfolders = onSubfolders
-                            )
-                            OverflowMenu(
-                                bookmarked = bookmarked,
-                                onBookmark = { onBookmark(Bookmark(location, title), !bookmarked) },
-                                onSettings = onSettings
-                            )
-                        }
-                    )
-                    Breadcrumbs(
-                        rootLabel,
-                        location,
-                        onOpen = { if (it == location) toTop.tryEmit(Unit) else onOpen(it) },
-                        Modifier.padding(horizontal = 8.dp)
-                    )
-                }
+    SidebarLayout(
+        hidden = sidebarHidden,
+        onHidden = onSidebarHidden,
+        sidebar = { onChosen ->
+            SidebarContent(sources, bookmarks, location) {
+                onChosen()
+                if (it == location) toTop.tryEmit(Unit) else onOpenSource(it)
             }
         }
-    ) { padding ->
-        // Holds focus until the first arrow key moves it into the grid, so the keys below work from the start.
-        val focus = remember { FocusRequester() }
-        val focusManager = LocalFocusManager.current
-        var holdsFocus by remember { mutableStateOf(false) }
-
-        fun resize(step: Float): Boolean {
-            size.value = (size.value + step).coerceIn(range)
-            onTileSize(size.value.roundToInt())
-            return true
-        }
-        LaunchedEffect(Unit) { focus.requestFocus() }
-        Box(
-            Modifier
-                .focusRequester(focus)
-                .onFocusChanged { holdsFocus = it.isFocused }
-                .focusable()
-                .onKeyEvent { event ->
-                    event.type == KeyEventType.KeyDown &&
-                        when (event.key) {
-                            Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight ->
-                                holdsFocus && focusManager.moveFocus(FocusDirection.Enter)
-
-                            Key.Backspace ->
-                                event.nativeKeyEvent.repeatCount == 0 && location.parent?.also(onOpen) != null
-
-                            Key.Equals, Key.Plus, Key.NumPadAdd -> resize(TILE_STEP)
-
-                            Key.Minus, Key.NumPadSubtract -> resize(-TILE_STEP)
-
-                            else -> false
-                        }
-                }
-        ) {
-            HistorySwipe(onBack, onForward) {
-                // The two views have their own listings, and each starts at its top.
-                key(subfolders) {
-                    if (location.source.startsWith(SmbSource.PREFIX)) {
-                        NetworkFolder(location, subfolders, padding, grid)
-                    } else {
-                        DeviceFolder(location, subfolders, padding, grid)
+    ) { menu ->
+        Scaffold(
+            topBar = {
+                // Opaque, so the grid scrolls under it rather than showing through the breadcrumbs.
+                Surface {
+                    Column {
+                        TopAppBar(
+                            title = { Text(title, maxLines = 1) },
+                            subtitle = { if (subfolders) Text(stringResource(R.string.including_subfolders)) },
+                            navigationIcon = {
+                                TooltipIconButton(R.drawable.ic_menu, stringResource(menu.label), menu.onClick)
+                            },
+                            actions = {
+                                SortButton(sort, onSort)
+                                ViewButton(
+                                    size,
+                                    onSizeDone = { onTileSize(size.value.roundToInt()) },
+                                    subfolders = subfolders,
+                                    // Not at a source's top, so one tap can't scan a whole share or device.
+                                    canIncludeSubfolders = location.path.isNotEmpty(),
+                                    onSubfolders = onSubfolders
+                                )
+                                OverflowMenu(
+                                    bookmarked = bookmarked,
+                                    onBookmark = { onBookmark(Bookmark(location, title), !bookmarked) },
+                                    onSettings = onSettings
+                                )
+                            }
+                        )
+                        Breadcrumbs(
+                            rootLabel,
+                            location,
+                            onOpen = { if (it == location) toTop.tryEmit(Unit) else onOpen(it) },
+                            Modifier.padding(horizontal = 8.dp)
+                        )
                     }
                 }
             }
+        ) { padding ->
+            // Holds focus until the first arrow key moves it into the grid, so the keys below work from the start.
+            val focus = remember { FocusRequester() }
+            val focusManager = LocalFocusManager.current
+            var holdsFocus by remember { mutableStateOf(false) }
+
+            fun resize(step: Float): Boolean {
+                size.value = (size.value + step).coerceIn(range)
+                onTileSize(size.value.roundToInt())
+                return true
+            }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            Box(
+                Modifier
+                    .focusRequester(focus)
+                    .onFocusChanged { holdsFocus = it.isFocused }
+                    .focusable()
+                    .onKeyEvent { event ->
+                        event.type == KeyEventType.KeyDown &&
+                            when (event.key) {
+                                Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight ->
+                                    holdsFocus && focusManager.moveFocus(FocusDirection.Enter)
+
+                                Key.Backspace ->
+                                    event.nativeKeyEvent.repeatCount == 0 && location.parent?.also(onOpen) != null
+
+                                Key.Equals, Key.Plus, Key.NumPadAdd -> resize(TILE_STEP)
+
+                                Key.Minus, Key.NumPadSubtract -> resize(-TILE_STEP)
+
+                                else -> false
+                            }
+                    }
+            ) {
+                HistorySwipe(onBack, onForward) {
+                    // The two views have their own listings, and each starts at its top.
+                    key(subfolders) {
+                        if (location.isNetwork) {
+                            NetworkFolder(location, subfolders, padding, grid)
+                        } else {
+                            DeviceFolder(location, subfolders, padding, grid)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * [content] beside the sidebar on wide windows, where the sidebar can hide, and under a sidebar that slides in on
+ * narrow ones. [content] gets the button that opens or hides it, and [sidebar] what to call once something in it is
+ * chosen.
+ */
+@Composable
+private fun SidebarLayout(
+    hidden: Boolean,
+    onHidden: (Boolean) -> Unit,
+    sidebar: @Composable (onChosen: () -> Unit) -> Unit,
+    content: @Composable (menu: SidebarButton) -> Unit
+) {
+    val wide = currentWindowAdaptiveInfoV2().windowSizeClass
+        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
+    if (wide) {
+        // Beside the grid, as a permanent drawer is, but it can slide away to give the grid the whole width.
+        Row(Modifier.fillMaxSize()) {
+            AnimatedVisibility(!hidden, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+                PermanentDrawerSheet { sidebar {} }
+            }
+            Box(Modifier.weight(1f)) {
+                val label = if (hidden) R.string.show_sidebar else R.string.hide_sidebar
+                content(SidebarButton(label) { onHidden(!hidden) })
+            }
+        }
+    } else {
+        val drawer = rememberDrawerState(DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            drawerContent = {
+                ModalDrawerSheet(drawerState = drawer) { sidebar { scope.launch { drawer.close() } } }
+            }
+        ) {
+            content(SidebarButton(R.string.open_sidebar) { scope.launch { drawer.open() } })
         }
     }
 }

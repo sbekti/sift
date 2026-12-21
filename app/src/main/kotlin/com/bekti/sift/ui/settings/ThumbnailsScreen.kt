@@ -2,7 +2,6 @@ package com.bekti.sift.ui.settings
 
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,7 +17,6 @@ import com.bekti.sift.R
 import com.bekti.sift.SiftApplication
 import com.bekti.sift.data.Settings
 import com.bekti.sift.ui.components.ConfirmDialog
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** Sharpening of network thumbnails, and the size and contents of the cache of network photos. */
@@ -26,18 +24,10 @@ import kotlinx.coroutines.launch
 fun ThumbnailsScreen(settings: Settings, onSettings: ((Settings) -> Settings) -> Unit, onBack: (() -> Unit)?) {
     val app = LocalContext.current.applicationContext as SiftApplication
     val scope = rememberCoroutineScope()
-    val sizes = Settings.CACHE_SIZES_MB
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     // Read when the page opens and after clearing.
     var used by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(Unit) { used = app.cacheUsage() }
-    val step = remember(settings.cacheMb) {
-        SliderState(
-            sizes.indexOf(settings.cacheMb).coerceAtLeast(0).toFloat(),
-            sizes.size - 2,
-            0f..sizes.lastIndex.toFloat()
-        )
-    }
 
     SettingsPage(stringResource(R.string.thumbnails), onBack) {
         SwitchRow(stringResource(R.string.sharpen), stringResource(R.string.sharpen_summary), settings.sharpen) { on ->
@@ -46,8 +36,7 @@ fun ThumbnailsScreen(settings: Settings, onSettings: ((Settings) -> Settings) ->
 
         SectionTitle(stringResource(R.string.cache_size))
         HelpText(stringResource(R.string.cache_size_summary))
-        LabeledSlider(step, megabytes(sizes[step.value.roundToInt()].toLong() * MB)) {
-            val mb = sizes[step.value.roundToInt()]
+        ChoiceSlider(Settings.CACHE_SIZES_MB, settings.cacheMb, label = { megabytes(it * MB) }) { mb ->
             onSettings { it.copy(cacheMb = mb) }
         }
         ListItem(

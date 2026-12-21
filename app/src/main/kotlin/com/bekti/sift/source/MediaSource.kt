@@ -30,11 +30,14 @@ enum class SourceError {
 class SourceException(val error: SourceError, cause: Throwable? = null) : Exception(error.name, cause)
 
 /** What a photo or video file name says it is: true for video, false for photo, null for neither. */
-fun mediaKind(name: String): Boolean? = when (name.substringAfterLast('.', "").lowercase()) {
+fun mediaKind(name: String): Boolean? = when (extensionOf(name)) {
     in PHOTO_EXTENSIONS -> false
     in VIDEO_EXTENSIONS -> true
     else -> null
 }
+
+/** The extension of a file [name], in lowercase, or an empty text without one. */
+fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase()
 
 private val PHOTO_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif", "bmp")
 private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "m4v", "mkv", "webm", "3gp")

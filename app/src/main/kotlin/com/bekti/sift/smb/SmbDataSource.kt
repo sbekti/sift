@@ -7,6 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
+import com.hierynomus.smbj.common.SMBRuntimeException
 import com.hierynomus.smbj.share.File
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
@@ -62,8 +63,11 @@ class SmbDataSource(private val connections: SmbConnections) : BaseDataSource(tr
         reader = null
         file?.let {
             file = null
-            // On a dropped connection there is nothing left to close.
-            runCatching { it.closeNoWait() }
+            try {
+                it.closeNoWait()
+            } catch (_: SMBRuntimeException) {
+                // On a dropped connection there is nothing left to close.
+            }
             transferEnded()
         }
     }

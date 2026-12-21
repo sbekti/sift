@@ -229,10 +229,8 @@ class SmbThumbnailFetcher(
     }
 }
 
-private val Media.type get() = name.substringAfterLast('.').lowercase()
-
 /** Whether this is a JPEG or HEIF photo, the kinds that store a preview. */
-internal fun Media.mayHaveStoredPreview() = !video && type in setOf("jpg", "jpeg", "heic", "heif")
+internal fun Media.mayHaveStoredPreview() = !video && extension in setOf("jpg", "jpeg", "heic", "heif")
 
 /** The photo's stored preview, from the start of the file, as JPEG. Null when it has none. */
 internal suspend fun storedPreview(media: Media, connections: SmbConnections): ByteArray? {
@@ -240,7 +238,7 @@ internal suspend fun storedPreview(media: Media, connections: SmbConnections): B
     val file = SmbFile.of(media.uri)
     return connections.withShare(file.serverId) { share ->
         share.openForReading(file.path).useThenCloseNoWait { smb ->
-            when (media.type) {
+            when (media.extension) {
                 "heic", "heif" -> HeifThumbnail.extract(media.size, smb::readAt)?.let { heif ->
                     decode(ImageDecoder.createSource(ByteBuffer.wrap(heif)), QUICK_PX * 2)?.toJpeg()
                 }
