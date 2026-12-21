@@ -81,7 +81,7 @@ fun SharesScreen(servers: List<SmbServer>, onDeleted: (String) -> Unit, onBack: 
     ) { padding ->
         LazyColumn(contentPadding = padding) {
             if (servers.isEmpty()) {
-                item {
+                item(contentType = "empty") {
                     Text(
                         stringResource(R.string.shares_empty),
                         style = MaterialTheme.typography.bodyMedium,
@@ -90,7 +90,7 @@ fun SharesScreen(servers: List<SmbServer>, onDeleted: (String) -> Unit, onBack: 
                     )
                 }
             }
-            items(servers, key = { it.id }) { server ->
+            items(servers, key = { it.id }, contentType = { "share" }) { server ->
                 ShareRow(server, onEdit = { editing = server.id }, onDelete = { deleting = server.id })
             }
         }

@@ -119,4 +119,18 @@
         <item quantity="one">%d second</item>
         <item quantity="other">%d seconds</item>
     </plurals>
+    <string name="shortcuts_folder">In a folder</string>
+    <string name="shortcut_open">Open the selected folder or photo</string>
+    <string name="shortcut_parent">Go to the parent folder</string>
+    <string name="shortcut_larger">Larger thumbnails</string>
+    <string name="shortcut_smaller">Smaller thumbnails</string>
+    <string name="shortcuts_viewer">In the viewer</string>
+    <string name="shortcut_previous">Previous photo</string>
+    <string name="shortcut_next">Next photo</string>
+    <string name="shortcut_zoom_in">Zoom in</string>
+    <string name="shortcut_zoom_out">Zoom out</string>
+    <string name="shortcut_fit">Fit the photo</string>
+    <string name="shortcut_bars">Hide or show the bars</string>
+    <string name="shortcut_play">Play or pause a video</string>
+    <string name="shortcut_slideshow">Start or stop the slideshow</string>
 </resources>

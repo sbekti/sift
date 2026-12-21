@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,7 +102,7 @@ fun Scrubber(grid: LazyGridState, media: List<Media>, firstMediaItem: Int, by: S
     val fraction = dragging ?: scrolled
     val text = label(media[(fraction * (media.size - 1)).roundToInt()])
     if (dragging != null) {
-        LaunchedEffect(text) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        SideEffect(text) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     }
     val currentLayout by rememberUpdatedState(layout)
     val currentFraction by rememberUpdatedState(fraction)

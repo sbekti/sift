@@ -281,7 +281,8 @@ private fun Folder(
                             Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight ->
                                 holdsFocus && focusManager.moveFocus(FocusDirection.Enter)
 
-                            Key.Backspace -> location.parent?.also(onOpen) != null
+                            Key.Backspace ->
+                                event.nativeKeyEvent.repeatCount == 0 && location.parent?.also(onOpen) != null
 
                             Key.Equals, Key.Plus, Key.NumPadAdd -> resize(TILE_STEP)
 

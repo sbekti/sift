@@ -333,6 +333,8 @@ private fun Viewer(
             .focusable()
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                // Held down, moving and zooming go on, but a toggle acts once.
+                if (event.nativeKeyEvent.repeatCount > 0 && event.key in TOGGLES) return@onKeyEvent true
                 when (event.key) {
                     Key.DirectionRight, Key.PageDown -> go(1)
                     Key.DirectionLeft, Key.PageUp -> go(-1)
@@ -670,6 +672,8 @@ private fun pagingViewConfiguration(): ViewConfiguration {
         }
     }
 }
+
+private val TOGGLES = setOf(Key.F, Key.K, Key.S)
 
 private const val ZOOM_STEP = 1.5f
 
