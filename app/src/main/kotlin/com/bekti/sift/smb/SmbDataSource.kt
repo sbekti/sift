@@ -8,6 +8,7 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import com.hierynomus.smbj.share.File
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -22,14 +23,14 @@ class SmbDataSource(private val connections: SmbConnections) : BaseDataSource(tr
     private var position = 0L
     private var remaining = 0L
 
-    override fun open(dataSpec: DataSpec): Long {
+    override fun open(dataSpec: DataSpec): Long = retryable {
         transferInitializing(dataSpec)
         val smb = SmbFile.of(dataSpec.uri.toString())
         // The player calls this on its own loading thread, which may block.
         val opened = runBlocking { connections.withShare(smb.serverId) { it.openForReading(smb.path) } }
         val length = opened.fileInformation.standardInformation.endOfFile
         if (dataSpec.position > length) {
-            opened.close()
+            opened.closeNoWait()
             throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         }
         uri = dataSpec.uri
@@ -38,13 +39,15 @@ class SmbDataSource(private val connections: SmbConnections) : BaseDataSource(tr
         position = dataSpec.position
         remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) length - position else dataSpec.length
         transferStarted(dataSpec)
-        return remaining
+        remaining
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (remaining == 0L) return C.RESULT_END_OF_INPUT
-        val read = checkNotNull(reader).read(position, buffer, offset, minOf(length.toLong(), remaining).toInt())
+        val read = retryable {
+            checkNotNull(reader).read(position, buffer, offset, minOf(length.toLong(), remaining).toInt())
+        }
         if (read < 0) return C.RESULT_END_OF_INPUT
         position += read
         remaining -= read
@@ -59,9 +62,19 @@ class SmbDataSource(private val connections: SmbConnections) : BaseDataSource(tr
         reader = null
         file?.let {
             file = null
-            it.close()
+            // On a dropped connection there is nothing left to close.
+            runCatching { it.closeNoWait() }
             transferEnded()
         }
+    }
+
+    // The player tries again only after an IOException, and smbj reports a dropped connection as a RuntimeException.
+    private inline fun <T> retryable(block: () -> T): T = try {
+        block()
+    } catch (failure: IOException) {
+        throw failure
+    } catch (failure: Exception) {
+        throw IOException(failure)
     }
 
     private companion object {

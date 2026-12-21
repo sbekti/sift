@@ -36,4 +36,16 @@ class HeifThumbnailTest {
         assertNull(extract(ftyp + meta + ByteArray(5_000_000), reads))
         assertEquals(1, reads.size)
     }
+
+    @Test
+    fun fieldSizesOutsideTheFormatMeanNoExif() {
+        val exif = byteArrayOf(2, 0, 0, 0, 0, 1, 0, 0) + "Exif".toByteArray()
+        val items = box("iinf", byteArrayOf(0, 0, 0, 0, 0, 1) + box("infe", exif))
+        // One item whose offset and length take three bytes each, where the format has none, four, or eight.
+        val places = box("iloc", byteArrayOf(0, 0, 0, 0, 0x33, 0, 0, 1, 0, 1, 0, 0, 0, 1) + ByteArray(6))
+        val file = ftyp + box("meta", ByteArray(4) + items + places) + ByteArray(1_000)
+        assertNull(HeifThumbnail.exif(file.size.toLong()) { offset, length ->
+            file.copyOfRange(offset.toInt(), minOf(file.size, offset.toInt() + length))
+        })
+    }
 }

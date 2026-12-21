@@ -23,23 +23,24 @@ object HeifThumbnail {
 
     private class Box(val type: String, val start: Int, val bodyStart: Int, val end: Int)
 
-    fun extract(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? = try {
-        thumbnail(fileSize, read)
-    } catch (_: IndexOutOfBoundsException) {
-        null // Boxes that claim more than the file holds.
-    } catch (_: NegativeArraySizeException) {
-        null
-    }
+    fun extract(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? =
+        orNull { thumbnail(fileSize, read) }
 
     /**
      * The file's EXIF data, from its Exif item, starting at its TIFF header. Null when it has none or a layout
      * this doesn't handle. Reads like [extract].
      */
-    fun exif(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? = try {
-        exifData(fileSize, read)
+    fun exif(fileSize: Long, read: (offset: Long, length: Int) -> ByteArray): ByteArray? =
+        orNull { exifData(fileSize, read) }
+
+    // Boxes that claim more than the file holds, or fields of a size the format doesn't have, fail in these ways.
+    private inline fun orNull(block: () -> ByteArray?): ByteArray? = try {
+        block()
     } catch (_: IndexOutOfBoundsException) {
         null
     } catch (_: NegativeArraySizeException) {
+        null
+    } catch (_: IllegalArgumentException) {
         null
     }
 
@@ -71,14 +72,8 @@ object HeifThumbnail {
         for ((offset, length) in extents) {
             if (length > Int.MAX_VALUE || offset + length > fileSize) return null
             val end = offset + length
-            val bytes = if (end <=
-                head.size
-            ) {
-                head.copyOfRange(offset.toInt(), end.toInt())
-            } else {
-                read(offset, length.toInt())
-            }
-            data.write(bytes)
+            val held = end <= head.size
+            data.write(if (held) head.copyOfRange(offset.toInt(), end.toInt()) else read(offset, length.toInt()))
         }
         return data.toByteArray()
     }

@@ -25,9 +25,14 @@ import kotlinx.serialization.json.Json
 class Vault(context: Context) {
     private val store: DataStore<AppData> = DataStoreFactory.create(
         serializer = AppDataSerializer,
-        // Starting over beats failing on every launch.
+        // Starting over beats failing on every launch. The unreadable file is kept for a look later.
         corruptionHandler = ReplaceFileCorruptionHandler { failure ->
-            Logger("data").warn("app data unreadable (${failure.cause?.javaClass?.simpleName}), starting over")
+            val kept = runCatching {
+                context.dataStoreFile(APP_DATA).copyTo(context.dataStoreFile(UNREADABLE_APP_DATA), overwrite = true)
+            }
+            Logger("data").warn(
+                "app data unreadable (${failure.cause?.javaClass?.simpleName}), starting over, copy kept=${kept.isSuccess}"
+            )
             AppData()
         },
         produceFile = { context.dataStoreFile(APP_DATA) }
@@ -97,9 +102,13 @@ class Vault(context: Context) {
     private fun passwordName(serverId: String) = "server-$serverId"
 }
 
-private val json = Json { ignoreUnknownKeys = true }
+private val json = Json {
+    ignoreUnknownKeys = true
+    // A value this version doesn't know, as from a newer version, reads as the default rather than failing.
+    coerceInputValues = true
+}
 
-private object AppDataSerializer : Serializer<AppData> {
+internal object AppDataSerializer : Serializer<AppData> {
     override val defaultValue = AppData()
 
     override suspend fun readFrom(input: InputStream): AppData = try {
@@ -114,3 +123,4 @@ private object AppDataSerializer : Serializer<AppData> {
 }
 
 private const val APP_DATA = "app-data.json"
+private const val UNREADABLE_APP_DATA = "app-data.unreadable.json"

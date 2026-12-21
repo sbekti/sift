@@ -1,5 +1,6 @@
 package com.bekti.sift.ui.viewer
 
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,8 +13,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,14 +58,17 @@ import me.saket.telephoto.zoomable.ZoomableState
 import me.saket.telephoto.zoomable.zoomable
 
 /**
- * A player for [media], playing at once when [autoplay]. It pauses when the app leaves the screen and is
- * released when it leaves the composition.
+ * A player for [media], playing at once when [autoplay]. It pauses when the app leaves the screen, is released
+ * when it leaves the composition, and carries on where it was when a rotation or resize recreates the activity.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun rememberVideoPlayer(media: Media, autoplay: Boolean): Player {
     val context = LocalContext.current
     val app = context.applicationContext as SiftApplication
+    val activity = LocalActivity.current
+    var position by rememberSaveable { mutableLongStateOf(0) }
+    var playing by rememberSaveable { mutableStateOf(autoplay) }
     val player = remember(media.uri) {
         val source = if (media.uri.startsWith("smb://")) {
             DataSource.Factory { SmbDataSource(app.smbConnections) }
@@ -77,15 +83,20 @@ fun rememberVideoPlayer(media: Media, autoplay: Boolean): Player {
             .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(VIDEO_BUFFER_BYTES).build())
             .build()
             .apply {
-                setMediaItem(MediaItem.fromUri(media.uri))
-                playWhenReady = autoplay
+                setMediaItem(MediaItem.fromUri(media.uri), position)
+                playWhenReady = playing
                 prepare()
             }
     }
     DisposableEffect(player) {
         onDispose { player.release() }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        // Android saves the state after this event.
+        position = player.currentPosition
+        playing = player.playWhenReady && activity?.isChangingConfigurations == true
+        player.pause()
+    }
     return player
 }
 
