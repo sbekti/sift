@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
             R.string.shortcuts_viewer,
             R.string.shortcut_previous to KeyEvent.KEYCODE_DPAD_LEFT,
             R.string.shortcut_next to KeyEvent.KEYCODE_DPAD_RIGHT,
-            R.string.close to KeyEvent.KEYCODE_ESCAPE,
+            R.string.close to KeyEvent.KEYCODE_SPACE,
             R.string.shortcut_zoom_in to KeyEvent.KEYCODE_PLUS,
             R.string.shortcut_zoom_out to KeyEvent.KEYCODE_MINUS,
             R.string.shortcut_fit to KeyEvent.KEYCODE_0,
